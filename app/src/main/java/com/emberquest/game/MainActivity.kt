@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalDate
 
 private val Night = Color(0xFF111827)
 private val Panel = Color(0xFF1F2937)
@@ -89,7 +88,7 @@ fun RPGScreen(saveStore: SaveStore) {
                 }
             }
             when (tab) {
-                "Battle" -> BattlePanel(state, { update { old -> BattleEngine.act(old, it) } }, { update { BattleEngine.startNext(it) } }, { update { BattleEngine.claimDaily(it, LocalDate.now().toString()) } }, { update { BattleEngine.challengeBoss(it) } }, { update { BattleEngine.challengeStoryEncounter(it) } })
+                "Battle" -> BattlePanel(state, { update { old -> BattleEngine.act(old, it) } }, { update { BattleEngine.startNext(it) } }, { update { BattleEngine.claimDaily(it, isoToday()) } }, { update { BattleEngine.challengeBoss(it) } }, { update { BattleEngine.challengeStoryEncounter(it) } })
                 "World Map" -> WorldMapPanel(state, { id -> update { BattleEngine.travel(it, id) }; tab = "Battle" }, { branch -> update { BattleEngine.chooseBranch(it, branch) } })
                 "Quests" -> QuestPanel(state, { id -> update { BattleEngine.claimQuest(it, id) } })
                 "Character" -> CharacterPanel(state, { update { BattleEngine.upgradeWeapon(it) } }, { update { BattleEngine.upgradeArmor(it) } }, { update { BattleEngine.challengeStoryEncounter(it) }; tab = "Battle" }, { name -> update { BattleEngine.equipOwnedWeapon(it, name) } }, { name -> update { BattleEngine.equipOwnedArmor(it, name) } })
@@ -401,4 +400,13 @@ private fun Meter(label: String, value: Int, max: Int, color: Color) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label, fontSize = 12.sp, color = Color.LightGray); Text("$value / $max", fontSize = 12.sp) }
         LinearProgressIndicator(progress = { if (max <= 0) 0f else (value.toFloat() / max).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(8.dp), color = color, trackColor = Color(0xFF374151))
     }
+}
+
+private fun isoToday(): String {
+    val cal = java.util.Calendar.getInstance()
+    return "%04d-%02d-%02d".format(
+        cal.get(java.util.Calendar.YEAR),
+        cal.get(java.util.Calendar.MONTH) + 1,
+        cal.get(java.util.Calendar.DAY_OF_MONTH),
+    )
 }
