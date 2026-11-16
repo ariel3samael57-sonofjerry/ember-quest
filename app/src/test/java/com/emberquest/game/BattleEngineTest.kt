@@ -15,7 +15,10 @@ class BattleEngineTest {
     @Test fun potionHealsAndConsumesOne() {
         val state = GameState(hero=Hero(hp=50,potions=1))
         val result = BattleEngine.act(state, PlayerAction.POTION) { 0.99 }
-        assertEquals(85, result.hero.hp)
+        // A potion heals 35 HP, then the living enemy still takes a turn.
+        val afterHeal = 50 + 35
+        val enemyDamage = (state.enemy.attack - state.hero.defense).coerceAtLeast(1)
+        assertEquals(afterHeal - enemyDamage, result.hero.hp)
         assertEquals(0, result.hero.potions)
     }
 
