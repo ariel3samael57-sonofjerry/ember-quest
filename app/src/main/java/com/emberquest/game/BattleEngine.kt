@@ -39,18 +39,18 @@ object BattleEngine {
                 if (hero.flameRank > 0 && enemy.hp > 0) messages.add("Flame mastery scorches ${enemy.name}.")
             }
             PlayerAction.QUICK_STRIKE -> {
-                if (state.quickStrikeCooldown > 1) return state.copy(quickStrikeCooldown = quickCd, fireburstCooldown = fireCd, evadeCooldown = evadeCd, battleLog = log(state, "Quick Strike recharges in ${state.quickStrikeCooldown - 1} turn(s)."))
+                if (state.quickStrikeCooldown > 1) return state.copy(battleLog = log(state, "Quick Strike recharges in ${state.quickStrikeCooldown - 1} turn(s)."))
                 strike(1.8, "Quick Strike")
                 quickCd = 2
             }
             PlayerAction.FIREBURST -> {
-                if (state.fireburstCooldown > 1) return state.copy(quickStrikeCooldown = quickCd, fireburstCooldown = fireCd, evadeCooldown = evadeCd, battleLog = log(state, "Fireburst recharges in ${state.fireburstCooldown - 1} turn(s)."))
+                if (state.fireburstCooldown > 1) return state.copy(battleLog = log(state, "Fireburst recharges in ${state.fireburstCooldown - 1} turn(s)."))
                 strike(1.4, "Fireburst")
                 if (enemy.hp > 0) { fireburstUsed = true; messages.add("Fireburst ignites ${enemy.name}!") }
                 fireCd = 3
             }
             PlayerAction.EVADE -> {
-                if (state.evadeCooldown > 1) return state.copy(quickStrikeCooldown = quickCd, fireburstCooldown = fireCd, evadeCooldown = evadeCd, battleLog = log(state, "Evasive Roll recharges in ${state.evadeCooldown - 1} turn(s)."))
+                if (state.evadeCooldown > 1) return state.copy(battleLog = log(state, "Evasive Roll recharges in ${state.evadeCooldown - 1} turn(s)."))
                 evading = true; evadeCd = 3
                 messages.add("You roll clear. The next enemy strike will miss.")
             }
@@ -95,7 +95,10 @@ object BattleEngine {
                     (q.id != "story_beacon" || enemy.name.contains("Story: Beacon")) &&
                     (q.id != "story_gate" || enemy.name.contains("Story: Gate")) &&
                     (q.id != "relic_hunter" || (enemy.bonusDrop == "Ancient Rune" && bonusDropped)) &&
-                    (q.prerequisite.isEmpty() || state.quests.any { it.id == q.prerequisite && it.claimed }))
+                    (q.prerequisite.isEmpty() || state.quests.any { it.id == q.prerequisite && it.claimed } ||
+                        // Story quests: progress counts once the prerequisite encounter is complete,
+                        // even if its reward has not been claimed yet (claiming stays gated in claimQuest).
+                        (q.id == "story_gate" && state.quests.any { it.id == "story_beacon" && it.progress >= it.goal })))
                     q.copy(progress = (q.progress + 1).coerceAtMost(q.goal)) else q
             }
             messages.add("${enemy.name} defeated! +${enemy.goldReward + if (enemy.isBoss) 75 else 0} Gold, +${enemy.xpReward + if (enemy.isBoss) 60 else 0} XP, found ${enemy.drop}.")
@@ -115,9 +118,11 @@ object BattleEngine {
         if (burnTurns > 0 && enemy.hp > 0) {
             val burn = 2 + hero.flameRank * 2
             // Status ticks cannot bypass the normal victory/reward pipeline; leave at least 1 HP.
-            enemy = enemy.copy(hp = (enemy.hp - burn).coerceAtLeast(1))
+            val hpAfterBurn = (enemy.hp - burn).coerceAtLeast(1)
+            val dealt = enemy.hp - hpAfterBurn
+            enemy = enemy.copy(hp = hpAfterBurn)
             burnTurns -= 1
-            messages.add("Burn deals $burn damage to ${enemy.name}.")
+            if (dealt > 0) messages.add("Burn deals $dealt damage to ${enemy.name}.")
         }
         val turnCount = state.enemyTurnCount + 1
         val bossNova = enemy.isBoss && turnCount % 3 == 0
@@ -126,7 +131,8 @@ object BattleEngine {
         val damage = if (bossNova) (if (guarding) (baseDamage * 1.4).toInt() else baseDamage * 2).coerceAtLeast(1) else baseDamage
         val dodgeBonus = if (hero.armor == "Windrunner Mantle") 0.12 else 0.0
         val randomDodge = roll() < (state.dodgeChance + dodgeBonus).coerceIn(0.0, 0.75)
-        if (state.evading || evading || randomDodge) {
+        val dodged = state.evading || evading || randomDodge
+        if (dodged) {
             messages.add(if (state.evading || evading) "EVADE! You avoid the incoming strike." else "DODGE! Your agility avoids the strike.")
         } else {
             hero = hero.copy(hp = (hero.hp - damage).coerceAtLeast(0))
@@ -135,13 +141,15 @@ object BattleEngine {
         val consumesDebuffTurn = action == PlayerAction.ATTACK || action == PlayerAction.QUICK_STRIKE || action == PlayerAction.FIREBURST
         var chillTurns = if (consumesDebuffTurn) (state.heroChillTurns - 1).coerceAtLeast(0) else state.heroChillTurns
         var shockTurns = if (consumesDebuffTurn) (state.heroShockTurns - 1).coerceAtLeast(0) else state.heroShockTurns
-        if (bossNova && enemy.name.contains("Frost", ignoreCase = true) && hero.hp > 0) {
+        // Nova status effects only land when the nova itself hits.
+        if (bossNova && !dodged && enemy.name.contains("Frost", ignoreCase = true) && hero.hp > 0) {
             chillTurns = if (hero.armor == "Frostward Charm") 1 else 2
-            messages.add("FROSTFALL chills you: your next two attacks deal 25% less damage.")
+            messages.add("FROSTFALL chills you: your next ${if (chillTurns == 1) "attack deals" else "two attacks deal"} 25% less damage.")
         }
-        if (bossNova && enemy.name.contains("Storm", ignoreCase = true) && hero.hp > 0) {
+        if (bossNova && !dodged && enemy.name.contains("Storm", ignoreCase = true) && hero.hp > 0) {
             shockTurns = if (hero.armor == "Frostward Charm") 0 else 1
-            messages.add("STORMBREAK shocks you: your next attack deals 15% less damage.")
+            if (shockTurns > 0) messages.add("STORMBREAK shocks you: your next attack deals 15% less damage.")
+            else messages.add("Your Frostward Charm shrugs off the shock.")
         }
         if (enemy.isBoss && turnCount % 4 == 0 && hero.hp > 0 && !(state.evading || evading || randomDodge)) {
             hero = hero.copy(hp = (hero.hp - 3).coerceAtLeast(0))

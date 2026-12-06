@@ -43,7 +43,8 @@ object GameStateValidator {
         val questsById = input.quests.associateBy { it.id }
         val quests = defaults.map { default ->
             val q = questsById[default.id] ?: default
-            q.copy(goal = q.goal.coerceAtLeast(1), progress = q.progress.coerceIn(0, q.goal),
+            val goal = q.goal.coerceAtLeast(1)
+            q.copy(goal = goal, progress = q.progress.coerceIn(0, goal),
                 rewardGold = q.rewardGold.coerceAtLeast(0), rewardGems = q.rewardGems.coerceAtLeast(0))
         }
         val areaId = input.currentArea.takeIf { id -> WorldMap.areas.any { it.id == id } } ?: "glade"

@@ -111,7 +111,10 @@ class SaveStore(private val context: Context) {
             val inferredOwned = listOf(hero.weapon.takeIf { it in listOf("Flamebrand", "Starforged Blade", "Stormcaller Edge") },
                 hero.armor.takeIf { it in listOf("Emberguard Armor", "Frostward Charm", "Windrunner Mantle") }).filterNotNull()
             val crafted = (savedCrafted + inferredOwned).distinct()
-            GameState(hero=hero.copy(hp=hero.hp.coerceIn(0,hero.maxHp)), enemy=BattleEngine.nextEnemy(hero.level,area),
+            // Do not coerce hp against maxHp here: a malformed save (maxHp < 0) would throw
+            // and discard the whole save as corrupt. GameStateValidator.sanitize below clamps
+            // maxHp into a valid range first, then hp against it.
+            GameState(hero=hero, enemy=BattleEngine.nextEnemy(hero.level,area),
                 battleLog=listOf("Save restored. Continue your adventure."), inventory=inv, quests=quests,
                 dayStamp=root.optString("dayStamp",""), dailyClaimed=root.optBoolean("dailyClaimed",false),
                 currentArea=area, selectedBranch=root.optString("selectedBranch",""), craftedItems=crafted,

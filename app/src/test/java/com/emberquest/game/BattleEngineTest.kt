@@ -15,7 +15,9 @@ class BattleEngineTest {
     @Test fun potionHealsAndConsumesOne() {
         val state = GameState(hero=Hero(hp=50,potions=1))
         val result = BattleEngine.act(state, PlayerAction.POTION) { 0.99 }
-        assertEquals(85, result.hero.hp)
+        // Potion consumes the turn: heal 35 (50 -> 85), then the enemy turn applies
+        // (Moss Slime attack 9 - hero defense 5 = 4 damage), leaving 81.
+        assertEquals(81, result.hero.hp)
         assertEquals(0, result.hero.potions)
     }
 
