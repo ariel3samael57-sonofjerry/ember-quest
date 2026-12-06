@@ -1,14 +1,29 @@
-*.iml
+# Android / Gradle
 .gradle/
 build/
-app/build/
+**/build/
 local.properties
+*.iml
 .idea/
-*.jks
-*.keystore
-keystore.properties
-*.apk
-*.aab
+.DS_Store
 captures/
 .externalNativeBuild/
 .cxx/
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+
+# Signing and secrets — never commit these
+*.jks
+*.keystore
+*.keystore.properties
+keystore.properties
+google-services.json
+*.pem
+*.p12
+*.p8
+.env
+.env.*
+secrets.properties
