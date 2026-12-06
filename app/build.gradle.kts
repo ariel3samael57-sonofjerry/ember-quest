@@ -11,10 +11,10 @@ android {
         applicationId = "com.emberquest.game"
         minSdk = 24
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.0.0-rc2"
+        versionCode = 12
+        versionName = "1.0.0-rc3"
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     buildTypes {
         debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
         release {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-rc3 (2026-12-06)
+- Version header now derives from `BuildConfig.VERSION_NAME` (single source of truth); the stale hardcoded "v1.0.0-rc1" label from the rc2 build is gone. versionCode 12.
+- Quest progress gating generalized: progress counts once the prerequisite quest is COMPLETE (not only after it is claimed), matching the rc2 story-gate fix. Claiming a dependent quest's reward still requires the prerequisite to be claimed first. Regression tests cover both claim orders.
+- Boss scaling retuned (constants only, no mechanics change): boss level now tracks hero level + area scale instead of inflating with bosses defeated, and Citadel boss HP/ATK/DEF growth curves were flattened. Greedy-policy Citadel win rate at L12: 2/20 → 13/20; L30: 5/20 → 20/20.
+- Late-game gold sink: gear tempering in the Shop — repeatable +1 weapon ATK or +1 armor DEF per temper at escalating cost (150 / 600 / 1350 / … gold). Temper levels persist in saves (codec + validator bounds); tempering applies only to equipped gear.
+- Test suite: 60/60 (50 rc2 + 10 new Rc3RegressionTest). Playthrough harness: 1,048 checks, 0 failures; v0.9→rc3 save migration: all pass.
 ## 1.0.0-rc2 (2026-12-06)
 - Fixed cooldown free-turn exploit: blocked ability attempts no longer decrement cooldowns or skip the enemy turn.
 - Fixed story-gate quest soft-lock: Gate Warden progress now counts before the beacon reward is claimed.

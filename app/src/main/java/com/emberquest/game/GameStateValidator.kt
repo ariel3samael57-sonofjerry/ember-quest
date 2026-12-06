@@ -25,7 +25,9 @@ object GameStateValidator {
             wardRank = rawHero.wardRank.coerceIn(0, 3),
             flameRank = rawHero.flameRank.coerceIn(0, 3),
             weaponUpgradeLevel = rawHero.weaponUpgradeLevel.coerceIn(0, 3),
-            armorUpgradeLevel = rawHero.armorUpgradeLevel.coerceIn(0, 3)
+            armorUpgradeLevel = rawHero.armorUpgradeLevel.coerceIn(0, 3),
+            weaponTemperLevel = rawHero.weaponTemperLevel.coerceIn(0, 10_000),
+            armorTemperLevel = rawHero.armorTemperLevel.coerceIn(0, 10_000)
         )
         val maxEnemyHp = input.enemy.maxHp.coerceIn(1, 1_000_000)
         val enemy = input.enemy.copy(

@@ -7,7 +7,8 @@ data class Hero(
     val shards: Int = 0, val questsCompleted: Int = 0, val totalVictories: Int = 0,
     val weaponRarity: String = "Common", val armorRarity: String = "Common",
     val skillPoints: Int = 0, val powerRank: Int = 0, val vitalityRank: Int = 0, val wardRank: Int = 0, val flameRank: Int = 0,
-    val weaponUpgradeLevel: Int = 0, val armorUpgradeLevel: Int = 0
+    val weaponUpgradeLevel: Int = 0, val armorUpgradeLevel: Int = 0,
+    val weaponTemperLevel: Int = 0, val armorTemperLevel: Int = 0
 )
 
 data class Enemy(val name: String, val hp: Int, val maxHp: Int, val attack: Int, val defense: Int,

@@ -95,10 +95,10 @@ object BattleEngine {
                     (q.id != "story_beacon" || enemy.name.contains("Story: Beacon")) &&
                     (q.id != "story_gate" || enemy.name.contains("Story: Gate")) &&
                     (q.id != "relic_hunter" || (enemy.bonusDrop == "Ancient Rune" && bonusDropped)) &&
-                    (q.prerequisite.isEmpty() || state.quests.any { it.id == q.prerequisite && it.claimed } ||
-                        // Story quests: progress counts once the prerequisite encounter is complete,
-                        // even if its reward has not been claimed yet (claiming stays gated in claimQuest).
-                        (q.id == "story_gate" && state.quests.any { it.id == "story_beacon" && it.progress >= it.goal })))
+                    // Progress counts once the prerequisite quest is COMPLETE (progress >= goal),
+                    // even before its reward is claimed; claiming a quest still requires claiming
+                    // its prerequisite first (see claimQuest). Applies to story and normal quests.
+                    (q.prerequisite.isEmpty() || state.quests.any { it.id == q.prerequisite && (it.claimed || it.progress >= it.goal) }))
                     q.copy(progress = (q.progress + 1).coerceAtMost(q.goal)) else q
             }
             messages.add("${enemy.name} defeated! +${enemy.goldReward + if (enemy.isBoss) 75 else 0} Gold, +${enemy.xpReward + if (enemy.isBoss) 60 else 0} XP, found ${enemy.drop}.")
@@ -207,15 +207,18 @@ object BattleEngine {
         if (state.hero.totalVictories < 3) return state.copy(battleLog = log(state, "Defeat 3 foes before challenging a regional boss."))
         if (!state.battleOver) return state.copy(battleLog = log(state, "Finish the current encounter before challenging a boss."))
         val area = WorldMap.areas.firstOrNull { it.id == state.currentArea } ?: WorldMap.areas.first()
-        val level = state.hero.level + area.enemyScale + state.bossesDefeated
+        // Boss scaling tuned in rc3: attack/HP/defense growth softened and bossesDefeated
+        // no longer inflates boss level (it only rotates boss kind) — repeat bosses used
+        // to outscale hero growth and wall off the Citadel.
+        val level = state.hero.level + area.enemyScale
         val bossKind = state.bossesDefeated % 3
         val boss = when (bossKind) {
-            1 -> Enemy("${area.name} Frost Colossus", 110 + level * 18, 110 + level * 18, 11 + level * 3, 4 + level,
+            1 -> Enemy("${area.name} Frost Colossus", 125 + level * 12, 125 + level * 12, 10 + level * 11 / 4, 4 + level * 3 / 4,
                 85 + level * 8, 65 + level * 8, "Frost Core", isBoss = true)
-            2 -> Enemy("${area.name} Storm Drake", 100 + level * 17, 100 + level * 17, 14 + level * 3, 2 + level,
+            2 -> Enemy("${area.name} Storm Drake", 115 + level * 13, 115 + level * 13, 12 + level * 11 / 4, 2 + level * 3 / 4,
                 95 + level * 8, 70 + level * 8, "Storm Scale", isBoss = true)
-            else -> Enemy("${area.name} Guardian", 95 + level * 16, 95 + level * 16, 12 + level * 3,
-                3 + level, 70 + level * 8, 55 + level * 8, "Obsidian Shard", isBoss = true)
+            else -> Enemy("${area.name} Guardian", 110 + level * 15, 110 + level * 15, 12 + level * 11 / 4,
+                3 + level * 3 / 4, 70 + level * 8, 55 + level * 8, "Obsidian Shard", isBoss = true)
         }
         return state.copy(enemy = boss, battleOver = false, victory = false, defending = false, enemyBurnTurns = 0, enemyTurnCount = 0,
             battleLog = listOf("BOSS CHALLENGE: ${boss.name} emerges! Signature move: ${bossMoveName(boss)} every third enemy turn."),
@@ -254,6 +257,24 @@ object BattleEngine {
         val inv = state.inventory.toMutableMap(); inv[material] = inv.getValue(material) - 1
         val updated = h.copy(gold = h.gold - cost, defense = h.defense + 1, armorUpgradeLevel = level + 1)
         return state.copy(hero = updated, inventory = inv, battleLog = log(state, "${h.armor} upgraded to +${level + 1}! DEF +1."))
+    }
+
+    // Tempering: repeatable late-game gold sink. Each temper adds +1 ATK (weapon) or
+    // +1 DEF (armor) at a quadratically escalating gold cost; no material required.
+    fun temperCost(temperLevel: Int): Int = 150 * (temperLevel + 1) * (temperLevel + 1)
+
+    fun temperWeapon(state: GameState): GameState {
+        val h = state.hero; val cost = temperCost(h.weaponTemperLevel)
+        if (h.gold < cost) return state.copy(battleLog = log(state, "Weapon tempering needs $cost Gold."))
+        val updated = h.copy(gold = h.gold - cost, attack = h.attack + 1, weaponTemperLevel = h.weaponTemperLevel + 1)
+        return state.copy(hero = updated, battleLog = log(state, "${h.weapon} tempered to +${h.weaponTemperLevel + 1}! ATK +1."))
+    }
+
+    fun temperArmor(state: GameState): GameState {
+        val h = state.hero; val cost = temperCost(h.armorTemperLevel)
+        if (h.gold < cost) return state.copy(battleLog = log(state, "Armor tempering needs $cost Gold."))
+        val updated = h.copy(gold = h.gold - cost, defense = h.defense + 1, armorTemperLevel = h.armorTemperLevel + 1)
+        return state.copy(hero = updated, battleLog = log(state, "${h.armor} tempered to +${h.armorTemperLevel + 1}! DEF +1."))
     }
 
     fun setCriticalChance(state: GameState, value: Double): GameState = state.copy(criticalChance = value.coerceIn(0.0, 0.50))

@@ -21,7 +21,7 @@ object SaveCodec {
             put("potions", h.potions); put("xp", h.xp); put("weapon", h.weapon); put("armor", h.armor)
             put("shards", h.shards); put("questsCompleted", h.questsCompleted); put("totalVictories", h.totalVictories)
             put("weaponRarity", h.weaponRarity); put("armorRarity", h.armorRarity)
-            put("skillPoints", h.skillPoints); put("powerRank", h.powerRank); put("vitalityRank", h.vitalityRank); put("wardRank", h.wardRank); put("flameRank", h.flameRank); put("weaponUpgradeLevel", h.weaponUpgradeLevel); put("armorUpgradeLevel", h.armorUpgradeLevel)
+            put("skillPoints", h.skillPoints); put("powerRank", h.powerRank); put("vitalityRank", h.vitalityRank); put("wardRank", h.wardRank); put("flameRank", h.flameRank); put("weaponUpgradeLevel", h.weaponUpgradeLevel); put("armorUpgradeLevel", h.armorUpgradeLevel); put("weaponTemperLevel", h.weaponTemperLevel); put("armorTemperLevel", h.armorTemperLevel)
         })
         root.put("inventory", JSONObject().apply { state.inventory.forEach { (k, v) -> put(k, v) } })
         root.put("quests", JSONArray().apply { state.quests.forEach { q -> put(JSONObject().apply {
@@ -60,7 +60,7 @@ object SaveCodec {
                 shards=o.optInt("shards",0), questsCompleted=o.optInt("questsCompleted",0), totalVictories=o.optInt("totalVictories",0),
                 weaponRarity=o.optString("weaponRarity", if (o.optString("weapon") == "Flamebrand") "Rare" else "Common"),
                 armorRarity=o.optString("armorRarity","Common"), skillPoints=o.optInt("skillPoints",0),
-                powerRank=o.optInt("powerRank",0), vitalityRank=o.optInt("vitalityRank",0), wardRank=o.optInt("wardRank",0), flameRank=o.optInt("flameRank",0), weaponUpgradeLevel=o.optInt("weaponUpgradeLevel",0).coerceIn(0,3), armorUpgradeLevel=o.optInt("armorUpgradeLevel",0).coerceIn(0,3))
+                powerRank=o.optInt("powerRank",0), vitalityRank=o.optInt("vitalityRank",0), wardRank=o.optInt("wardRank",0), flameRank=o.optInt("flameRank",0), weaponUpgradeLevel=o.optInt("weaponUpgradeLevel",0).coerceIn(0,3), armorUpgradeLevel=o.optInt("armorUpgradeLevel",0).coerceIn(0,3), weaponTemperLevel=o.optInt("weaponTemperLevel",0).coerceIn(0,10_000), armorTemperLevel=o.optInt("armorTemperLevel",0).coerceIn(0,10_000))
             val invObj = root.optJSONObject("inventory") ?: JSONObject()
             val inv = mutableMapOf<String,Int>()
             listOf("Slime Core","Goblin Ear","Ember Fur","Obsidian Shard","Frost Core","Storm Scale","Frost Crystal","Storm Essence","Ancient Rune","Warden Plate","Moonleaf").forEach { inv[it] = invObj.optInt(it,0) }

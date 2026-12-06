@@ -55,7 +55,7 @@ fun RPGScreen(saveStore: SaveStore) {
     Surface(Modifier.fillMaxSize(), color = Night) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column { Text("EMBER QUEST", color = Ember, fontSize = 24.sp, fontWeight = FontWeight.Black); Text("v1.0.0-rc1 · ${area.name}", color = Color.LightGray, fontSize = if (state.largeText) 15.sp else 12.sp) }
+                Column { Text("EMBER QUEST", color = Ember, fontSize = 24.sp, fontWeight = FontWeight.Black); Text("v${BuildConfig.VERSION_NAME} · ${area.name}", color = Color.LightGray, fontSize = if (state.largeText) 15.sp else 12.sp) }
                 Column(horizontalAlignment = Alignment.End) { Text("🪙 ${state.hero.gold}", color = Ember, fontWeight = FontWeight.Bold); Text("💎 ${state.hero.gems}", color = Cyan, fontWeight = FontWeight.Bold) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
@@ -96,7 +96,7 @@ fun RPGScreen(saveStore: SaveStore) {
                 "Inventory" -> InventoryPanel(state)
                 "Skill Tree" -> SkillTreePanel(state, { skill -> update { BattleEngine.purchaseSkill(it, skill) } })
                 "Crafting" -> CraftingPanel(state, { update { BattleEngine.craftWeapon(it) } }, { update { BattleEngine.craftArmor(it) } }, { update { BattleEngine.craftFrostwardCharm(it) } }, { update { BattleEngine.craftStormcallerEdge(it) } }, { update { BattleEngine.craftWindrunnerMantle(it) } })
-                "Shop" -> ShopPanel(state, { update { BattleEngine.buyPotion(it) } }, { update { BattleEngine.equipWeapon(it) } })
+                "Shop" -> ShopPanel(state, { update { BattleEngine.buyPotion(it) } }, { update { BattleEngine.equipWeapon(it) } }, { update { BattleEngine.temperWeapon(it) } }, { update { BattleEngine.temperArmor(it) } })
                 "Settings" -> SettingsPanel(state, { enabled -> update { BattleEngine.setLargeText(it, enabled) } }, { enabled -> update { BattleEngine.setHighContrast(it, enabled) } }, { enabled -> update { BattleEngine.setSoundEnabled(it, enabled) } }, { value -> update { BattleEngine.setCriticalChance(it, value) } }, { value -> update { BattleEngine.setDodgeChance(it, value) } }, { update { it.copy(tutorialSeen = false) } })
             }
             Card(colors = CardDefaults.cardColors(containerColor = panelColor(state)), shape = RoundedCornerShape(16.dp)) {
@@ -348,7 +348,7 @@ private fun CraftingPanel(state: GameState, onWeapon: () -> Unit, onArmor: () ->
 }
 
 @Composable
-private fun ShopPanel(state: GameState, onPotion: () -> Unit, onWeapon: () -> Unit) {
+private fun ShopPanel(state: GameState, onPotion: () -> Unit, onWeapon: () -> Unit, onTemperWeapon: () -> Unit, onTemperArmor: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = panelColor(state)), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("CAMP TRADER", color = Ember, fontWeight = FontWeight.Bold)
@@ -357,6 +357,12 @@ private fun ShopPanel(state: GameState, onPotion: () -> Unit, onWeapon: () -> Un
             Divider(color = Color.DarkGray)
             Text("Flamebrand · Rare blade"); Text("Price: 5 Gems · ATK +5 · one-time purchase")
             Button(onClick = onWeapon, enabled = state.hero.gems >= 5 && state.hero.weapon != "Flamebrand" && "Starforged Blade" !in state.craftedItems, modifier = Modifier.fillMaxWidth()) { Text("Buy Flamebrand") }
+            Divider(color = Color.DarkGray)
+            Text("Gear Tempering · repeatable, cost grows each time")
+            Text("Weapon temper +${state.hero.weaponTemperLevel} · next: ${BattleEngine.temperCost(state.hero.weaponTemperLevel)} Gold for ATK +1")
+            Button(onClick = onTemperWeapon, enabled = state.hero.gold >= BattleEngine.temperCost(state.hero.weaponTemperLevel), modifier = Modifier.fillMaxWidth()) { Text("Temper weapon") }
+            Text("Armor temper +${state.hero.armorTemperLevel} · next: ${BattleEngine.temperCost(state.hero.armorTemperLevel)} Gold for DEF +1")
+            Button(onClick = onTemperArmor, enabled = state.hero.gold >= BattleEngine.temperCost(state.hero.armorTemperLevel), modifier = Modifier.fillMaxWidth()) { Text("Temper armor") }
             Divider(color = Color.DarkGray)
             Text("Premium currency purchases, ads, and subscriptions are not enabled in this development build.", fontSize = 12.sp, color = Color.LightGray)
         }
