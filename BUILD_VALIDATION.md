@@ -1,24 +1,40 @@
-# Build validation — Ember Quest 1.0.0-rc1
+# Build validation — Ember Quest 1.0.0-rc3
 
-## Completed in this environment
-- Source package assembled from v0.9.0 with release-candidate version metadata.
-- Pure Kotlin core and state-normalization logic compiled with `kotlinc` (see local smoke result in this project package).
-- Deterministic smoke checks exercised combat/progression invariants and malformed-state normalization.
-- Android manifest XML parsed successfully.
-- ZIP archive integrity checked after packaging.
+## Verified
 
-## Not verified in this environment
-- Full Gradle Android build and Jetpack Compose compilation.
-- JUnit suite execution through Gradle.
-- Android instrumentation tests on emulator/device.
+- Full Gradle Android build and Jetpack Compose compilation succeed.
+- Unit tests pass through Gradle: **60/60**.
+- Android lint reports **0 errors**.
+- Debug APK assembly succeeds locally and in GitHub Actions.
+- Engine playthrough harness passes: **1,048 checks, 0 failures**.
+- Automated v0.9 → rc3 save-migration checks pass.
+- Android manifest requests no `INTERNET` permission.
+- GitHub Actions uploads the debug APK and test reports as workflow artifacts.
+
+## Still required before 1.0.0
+
+- Android instrumentation tests on an emulator or physical device.
 - DataStore migration and malformed-save recovery on a real Android runtime.
-- Signed APK installation, upgrade-install over v0.9.0, and release distribution.
+- Fresh-install and upgrade-install smoke tests.
+- Rotation, background/resume, accessibility, and full story/boss playthroughs on device.
+- Signed release APK/AAB production and final checksum recording.
 
-## Reproducible local checks
-1. Install JDK 17, Android SDK Platform 35 and Gradle 8.9.
-2. Run `gradle clean testDebugUnitTest assembleDebug`.
-3. Run `gradle assembleRelease` and inspect the candidate APK.
-4. Run `connectedDebugAndroidTest` on a configured emulator/device.
-5. Follow `RELEASE_CHECKLIST.md`; do not call the release verified until all required checks are recorded.
+## Reproduce the automated checks
 
-This ZIP does not include Gradle wrapper binaries or an APK. The GitHub Actions workflow installs Gradle 8.9 and builds the debug APK when run by GitHub Actions.
+1. Install JDK 17 and Android SDK Platform 35.
+2. Run:
+
+   ```bash
+   ./gradlew testDebugUnitTest assembleDebug lint
+   ```
+
+3. Inspect the debug APK at `app/build/outputs/apk/debug/app-debug.apk`.
+4. With a device or emulator connected, run:
+
+   ```bash
+   ./gradlew connectedDebugAndroidTest
+   ```
+
+5. Complete `RELEASE_CHECKLIST.md`; do not call the release verified until the device checks are recorded.
+
+The repository includes the Gradle wrapper. Signing keys and credentials must never be committed.

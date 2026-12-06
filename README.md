@@ -1,40 +1,107 @@
-# Ember Quest Android — 1.0.0-rc1
+# Ember Quest
 
-Offline single-player fantasy RPG built with Kotlin and Jetpack Compose. This is a **release candidate source project**, not a prebuilt or signed APK.
+[![Android CI](https://github.com/ariel3samael57-sonofjerry/ember-quest/actions/workflows/android.yml/badge.svg)](https://github.com/ariel3samael57-sonofjerry/ember-quest/actions/workflows/android.yml)
 
-## Release candidate highlights
-- Defensive normalization of loaded game state and malformed inventory/quest/stat values.
-- Save key `save_v10`, with legacy fallback loading from `save_v9` through `save_v2`.
-- Malformed-save warning and a bounded local diagnostic backup before fresh-state recovery.
-- Existing gameplay retained: four regions, branching quests, story encounters, boss rotation, skill tree, active abilities, status effects, crafting, daily rewards, equipment swapping/upgrades, accessibility options, and local DataStore saves.
-- Regression tests expanded for state normalization, combat/reward invariants, and progression safeguards.
-- GitHub Actions workflow runs unit tests and assembles a debug APK on pushes and pull requests.
+**Ember Quest** is an offline, single-player fantasy RPG for Android, built with Kotlin and Jetpack Compose. Play as Ash the Wanderer, battle through four regions, complete branching quests, defeat rotating bosses, craft equipment, and build your hero—without an account, ads, or a network connection.
 
-## Requirements
-- Android Studio
+> **Current status:** `1.0.0-rc3` is in device testing. The automated test suite and CI build are green; final 1.0.0 release still depends on on-device smoke testing.
+
+## Screenshots
+
+| Boss battle | World map | Quest journal |
+|---|---|---|
+| ![Boss battle](docs/screenshots/boss-battle.png) | ![World map](docs/screenshots/world-map.png) | ![Quest journal](docs/screenshots/quest-journal.png) |
+
+| Skill tree | Camp trader |
+|---|---|
+| ![Skill tree](docs/screenshots/skill-tree.png) | ![Camp trader](docs/screenshots/camp-trader.png) |
+
+## Gameplay
+
+- **Turn-based combat** with Attack, Defend, Quick Strike, Fireburst, Evasive Roll, and potions.
+- **Four regions:** Ashen Glade, Whispering Caves, Ember Ridge, and Obsidian Citadel.
+- **Four enemy families and three rotating bosses**, each boss with a signature move.
+- **Two story chapters** plus a permanent Crystal Trail / Ashen Oath branch choice.
+- **Ten quests** with prerequisites, claim-once rewards, and a daily reward.
+- **Character progression:** levels, skill points, four skills with three ranks each, equipment upgrades, and repeatable gear tempering.
+- **Crafting and rare drops** tied to enemy families and boss victories.
+- **Accessibility options:** large text, high contrast, sound toggle, and adjustable critical-hit/dodge probabilities.
+
+## Offline by design
+
+Ember Quest does not require an account or network access. The Android manifest requests no `INTERNET` permission, and the current build contains no connected ads, subscriptions, or real-money billing.
+
+Progress is stored locally with Android DataStore. The save system:
+
+- Uses schema `save_v10`, with fallback loading from `save_v9` through `save_v2`.
+- Normalizes malformed hero, enemy, quest, inventory, region, and probability values.
+- Preserves a bounded diagnostic copy of an unparseable save before fresh-state recovery.
+- Surfaces save-write failures in the UI instead of silently discarding progress.
+
+## Try the release candidate
+
+The current test build is a **debug APK**, not a signed Play Store release.
+
+- Android 7.0 / API 24 or newer is required.
+- A CI-built APK is uploaded as the `ember-quest-debug-apk` artifact by the [Android workflow](https://github.com/ariel3samael57-sonofjerry/ember-quest/actions/workflows/android.yml).
+- Android may ask you to allow installation from your browser or file manager. Only install APKs from sources you trust.
+
+The rc3 changes and verification results are summarized in [the rc3 release notes](docs/releases/1.0.0-rc3.md).
+
+## Build from source
+
+Requirements:
+
 - JDK 17
 - Android SDK Platform 35
-- Android Gradle Plugin 8.7.3 / Gradle 8.9
+- Android Gradle Plugin 8.7.3
+- Gradle wrapper 8.9 (included)
 
-## Build and test
-From this directory in a terminal with Gradle 8.9 available:
-
-```bash
-gradle clean testDebugUnitTest assembleDebug
-```
-
-Debug APK output: `app/build/outputs/apk/debug/app-debug.apk` (debug application ID has a `.debug` suffix).
-
-For a release candidate build:
+Run the unit tests, build the debug APK, and run Android lint:
 
 ```bash
-gradle testDebugUnitTest assembleRelease
+./gradlew testDebugUnitTest assembleDebug lint
 ```
 
-The release variant is intentionally not minified in this candidate. Signing and distribution should be performed only on a trusted workstation; never commit a keystore or credentials. See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+The debug APK is written to:
 
-## Local save and recovery
-Saves are stored locally with Android DataStore; no cloud save, login, ads, or real-money billing is connected. If a save payload cannot be parsed, the app preserves a diagnostic copy under the local `save_corrupt_backup` preference (up to 100 KB) and shows a recovery notice before starting a fresh state. This is best-effort recovery, not a replacement for device backups.
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
 
-## Validation status
-The pure Kotlin game core can be compiled separately with `kotlinc`. Full Gradle/Compose compilation, JUnit execution, instrumentation tests, migration on-device, and signed APK testing must pass on a configured Android build machine before the release candidate can be considered verified. See `BUILD_VALIDATION.md` and `RELEASE_CHECKLIST.md`.
+The debug variant uses application ID `com.emberquest.game.debug`, so it can be installed alongside a future release build.
+
+## Verification
+
+For `1.0.0-rc3`:
+
+- Unit tests: **60/60 passing**
+- Engine playthrough harness: **1,048 checks, 0 failures**
+- Save migration from v0.9 to rc3: **passing**
+- Android lint: **0 errors**
+- GitHub Actions: **green**
+
+On-device testing remains the release gate for 1.0.0. See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+
+## Report a bug
+
+Please include:
+
+```text
+Device / Android version:
+Screen:
+What you tapped:
+What happened:
+What you expected:
+```
+
+Screenshots and the exact build version help. Do not post save files or personal information in a public issue.
+
+## Project notes
+
+- [Changelog](CHANGELOG.md)
+- [Release checklist](RELEASE_CHECKLIST.md)
+- [Build validation](BUILD_VALIDATION.md)
+- [Monetization plan](docs/MONETIZATION_PLAN.md)
+
+No open-source license has been selected for this repository yet.
