@@ -275,7 +275,7 @@ private fun CharacterPanel(state: GameState, onWeaponUpgrade: () -> Unit, onArmo
             Text("Equipment comparison subtracts the old item's listed bonus before applying the new item's bonus, preventing repeated equip/craft stat stacking. Upgrade ranks remain attached to the weapon/armor slot.", color = Color.LightGray, fontSize = 12.sp)
             Divider(color = Color.DarkGray)
             Text("STORY JOURNAL", color = Ember, fontWeight = FontWeight.Bold)
-            Text("Chapter ${state.storyChapter + 1} of 2 · ${if (state.storyChapter == 0) "The Broken Beacon — defeat the Beacon Sentinel." else if (state.storyChapter == 1) "The Sealed Gate — defeat the Gate Warden Elite." else "Main story arc complete."}", color = Color.White)
+            Text(if (state.storyChapter >= 2) "Story arc complete — both chapters finished." else "Chapter ${state.storyChapter + 1} of 2 · ${if (state.storyChapter == 0) "The Broken Beacon — defeat the Beacon Sentinel." else "The Sealed Gate — defeat the Gate Warden Elite."}", color = Color.White)
             Text("Story progression: ${state.storyChapter}/2 chapters completed")
             Text("Story encounters unlock rare materials and additional rewards. Start them from Battle after an encounter ends.", color = Color.LightGray, fontSize = 12.sp)
             OutlinedButton(onClick = onStory, enabled = state.battleOver && state.storyChapter < 2, modifier = Modifier.fillMaxWidth()) { Text("Begin next story encounter") }

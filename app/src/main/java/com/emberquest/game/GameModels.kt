@@ -39,7 +39,7 @@ data class GameState(
     val dayStamp: String = "", val dailyClaimed: Boolean = false,
     val currentArea: String = "glade", val selectedBranch: String = "", val craftedItems: List<String> = emptyList(),
     val bossesDefeated: Int = 0, val tutorialSeen: Boolean = false, val largeText: Boolean = false, val highContrast: Boolean = false,
-    val enemyBurnTurns: Int = 0, val heroBurnTurns: Int = 0, val enemyTurnCount: Int = 0, val soundEnabled: Boolean = true,
+    val enemyBurnTurns: Int = 0, val enemyTurnCount: Int = 0, val soundEnabled: Boolean = true,
     val quickStrikeCooldown: Int = 0, val fireburstCooldown: Int = 0, val evadeCooldown: Int = 0, val evading: Boolean = false, val playerActionCount: Int = 0,
     val criticalChance: Double = 0.15, val dodgeChance: Double = 0.10, val heroChillTurns: Int = 0, val heroShockTurns: Int = 0, val storyChapter: Int = 0
 )

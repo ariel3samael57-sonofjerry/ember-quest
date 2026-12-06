@@ -110,7 +110,7 @@ object BattleEngine {
                 messages.add("LEVEL UP! Level ${leveled.level} — your stats increased.")
             }
             return state.copy(hero = leveled, enemy = enemy, inventory = inv, quests = qs, bossesDefeated = state.bossesDefeated + if (enemy.isBoss) 1 else 0, storyChapter = if (enemy.name.startsWith("Story:")) (state.storyChapter + 1).coerceAtMost(2) else state.storyChapter,
-                enemyBurnTurns = 0, heroBurnTurns = 0, enemyTurnCount = 0, battleLog = messages.takeLast(8), battleOver = true, victory = true, defending = false,
+                enemyBurnTurns = 0, enemyTurnCount = 0, battleLog = messages.takeLast(8), battleOver = true, victory = true, defending = false,
                 quickStrikeCooldown = quickCd, fireburstCooldown = fireCd, evadeCooldown = evadeCd, evading = false, playerActionCount = actionCount)
         }
         var burnTurns = state.enemyBurnTurns
@@ -199,7 +199,7 @@ object BattleEngine {
             inventory = state.inventory, quests = state.quests, dayStamp = state.dayStamp, dailyClaimed = state.dailyClaimed,
             currentArea = state.currentArea, selectedBranch = state.selectedBranch, craftedItems = state.craftedItems,
             bossesDefeated = state.bossesDefeated, storyChapter = state.storyChapter, tutorialSeen = state.tutorialSeen, largeText = state.largeText, highContrast = state.highContrast,
-            enemyBurnTurns = 0, heroBurnTurns = 0, enemyTurnCount = 0, soundEnabled = state.soundEnabled,
+            enemyBurnTurns = 0, enemyTurnCount = 0, soundEnabled = state.soundEnabled,
             quickStrikeCooldown = 0, fireburstCooldown = 0, evadeCooldown = 0, evading = false, playerActionCount = 0, criticalChance = state.criticalChance, dodgeChance = state.dodgeChance, heroChillTurns = 0, heroShockTurns = 0)
     }
 
@@ -217,7 +217,7 @@ object BattleEngine {
             else -> Enemy("${area.name} Guardian", 95 + level * 16, 95 + level * 16, 12 + level * 3,
                 3 + level, 70 + level * 8, 55 + level * 8, "Obsidian Shard", isBoss = true)
         }
-        return state.copy(enemy = boss, battleOver = false, victory = false, defending = false, enemyBurnTurns = 0, heroBurnTurns = 0, enemyTurnCount = 0,
+        return state.copy(enemy = boss, battleOver = false, victory = false, defending = false, enemyBurnTurns = 0, enemyTurnCount = 0,
             battleLog = listOf("BOSS CHALLENGE: ${boss.name} emerges! Signature move: ${bossMoveName(boss)} every third enemy turn."),
             quickStrikeCooldown = 0, fireburstCooldown = 0, evadeCooldown = 0, evading = false, playerActionCount = 0, criticalChance = state.criticalChance, dodgeChance = state.dodgeChance, heroChillTurns = 0, heroShockTurns = 0)
     }
@@ -226,10 +226,10 @@ object BattleEngine {
         if (!state.battleOver) return state.copy(battleLog = log(state, "Finish the current encounter before entering the story encounter."))
         if (state.storyChapter >= 2) return state.copy(battleLog = log(state, "The current story arc is complete. More chapters are coming."))
         val chapter = state.storyChapter
-        val level = state.hero.level + WorldMap.areas.firstOrNull { it.id == state.currentArea }!!.enemyScale
+        val level = state.hero.level + (WorldMap.areas.firstOrNull { it.id == state.currentArea }?.enemyScale ?: 0)
         val enemy = if (chapter == 0) Enemy("Story: Beacon Sentinel", 70 + level * 12, 70 + level * 12, 8 + level * 2, 2 + level / 2, 45 + level * 4, 40 + level * 5, "Ancient Rune", bonusDrop = "Moonleaf", bonusDropChance = 0.35)
             else Enemy("Story: Gate Warden Elite", 95 + level * 14, 95 + level * 14, 10 + level * 2, 3 + level / 2, 65 + level * 5, 55 + level * 6, "Warden Plate", isBoss = false, bonusDrop = "Ancient Rune", bonusDropChance = 0.45)
-        return state.copy(enemy = enemy, battleOver = false, victory = false, defending = false, enemyBurnTurns = 0, heroBurnTurns = 0, enemyTurnCount = 0,
+        return state.copy(enemy = enemy, battleOver = false, victory = false, defending = false, enemyBurnTurns = 0, enemyTurnCount = 0,
             quickStrikeCooldown = 0, fireburstCooldown = 0, evadeCooldown = 0, evading = false, playerActionCount = 0, heroChillTurns = 0, heroShockTurns = 0,
             battleLog = listOf(if (chapter == 0) "STORY: A broken beacon pulses beneath the ruins. Defeat its Sentinel." else "STORY: The sealed gate stirs. Defeat the Elite Warden."))
     }

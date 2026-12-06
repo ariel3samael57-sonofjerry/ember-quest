@@ -60,7 +60,6 @@ object GameStateValidator {
             bossesDefeated = input.bossesDefeated.coerceIn(0, Int.MAX_VALUE),
             storyChapter = input.storyChapter.coerceIn(0, 2),
             enemyBurnTurns = input.enemyBurnTurns.coerceIn(0, 100),
-            heroBurnTurns = input.heroBurnTurns.coerceIn(0, 100),
             enemyTurnCount = input.enemyTurnCount.coerceIn(0, Int.MAX_VALUE),
             quickStrikeCooldown = input.quickStrikeCooldown.coerceIn(0, 100),
             fireburstCooldown = input.fireburstCooldown.coerceIn(0, 100),
