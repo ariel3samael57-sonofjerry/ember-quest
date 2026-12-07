@@ -13,7 +13,7 @@
 - [x] **Lint clean** — 0 errors, 12 warnings (all minor: deprecated `Divider` name, etc.).
 - [x] **Release build works** — unsigned release APK and AAB both build. (Signing is your step below — Play needs your keystore.)
 - [x] **16 KB page-size ready — no work needed.** The game ships two small native libraries from AndroidX (`libandroidx.graphics.path.so`, `libdatastore_shared_counter.so`). Every 64-bit copy has 16 KB (`0x4000`) LOAD-segment alignment, and `zipalign -c -P 16` verification passes on the release APK. Nothing to recompile or realign.
-- [x] **CI proof** — see the GitHub Actions run linked in the rc4 commit (tests + build + lint + APK artifact).
+- [x] **CI proof** — GitHub Actions run [47820572401](https://github.com/ariel3samael57-sonofjerry/ember-quest/actions/runs/47820572401) green (3m48s): tests + build + lint passed, debug APK artifact uploaded (9.8 MB). Commit `c7bc84f`.
 
 ## Your steps, Adam (one sitting)
 
