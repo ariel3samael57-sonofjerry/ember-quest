@@ -52,7 +52,7 @@ fun RPGScreen(saveStore: SaveStore) {
     val area = WorldMap.areas.firstOrNull { it.id == state.currentArea } ?: WorldMap.areas.first()
 
     Surface(Modifier.fillMaxSize(), color = Night) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column { Text("EMBER QUEST", color = Ember, fontSize = 24.sp, fontWeight = FontWeight.Black); Text("v${BuildConfig.VERSION_NAME} · ${area.name}", color = Color.LightGray, fontSize = if (state.largeText) 15.sp else 12.sp) }
                 Column(horizontalAlignment = Alignment.End) { Text("🪙 ${state.hero.gold}", color = Ember, fontWeight = FontWeight.Bold); Text("💎 ${state.hero.gems}", color = Cyan, fontWeight = FontWeight.Bold) }

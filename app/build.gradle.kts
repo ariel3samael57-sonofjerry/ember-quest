@@ -5,14 +5,15 @@ plugins {
 }
 android {
     namespace = "com.emberquest.game"
-    compileSdk = 35
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         applicationId = "com.emberquest.game"
         minSdk = 24
-        targetSdk = 35
-        versionCode = 12
-        versionName = "1.0.0-rc3"
+        targetSdk = 36
+        versionCode = 13
+        versionName = "1.0.0-rc4"
     }
     buildFeatures { compose = true; buildConfig = true }
     buildTypes {
