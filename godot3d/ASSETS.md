@@ -101,6 +101,18 @@ Animation names and triangle counts below were parsed from each GLB's JSON chunk
 - **Battle mapping:** idle=`Idle`, attack=`Attack`, hit=`Idle_HitReact_Left`,
   death=`Death`, move=`Gallop`
 
+### warden_mage.glb — KayKit Mage restyled as Obsidian Warden (improvement pass 2026-12-10)
+- **Source pack:** KayKit Character Pack: Adventurers 1.0 (same pack/license as hero)
+- **Source URL:** https://github.com/arabold/rogue-gauntlet `assets/kaykit-adventurers/Mage.glb` @ 65b86af (vendored CC0 copy)
+- **Restyle (in battle.gd `_style_character`):** dark blue-black obsidian multiply over the texture, Spellbook/Wand variants hidden, 2H staff kept with added emissive cyan orb + point light, emissive chest core, rotating rune ring at feet; scaled to 2.3–2.45 m (boss presence vs 2.0 m hero). Replaces spider.glb in the Warden slot; spider file retained in repo but unused.
+
+### Character restyles (improvement pass 2026-12-10, all in battle.gd)
+- **Cave Goblin:** Orc model restyled — saturated green skin palette, added long ear cones (head bone) and a dagger (hand bone), height 1.38 m (smaller than hero). No CC0 true-goblin GLB was directly fetchable (Quaternius Goblin remains Drive-gated); restyle is the documented fallback.
+- **Moss Slime:** glossy clearcoat material, translucent body with emissive inner core, squash-stretch idle.
+- **Ember Wolf:** dark charcoal fur, emissive ember eyes + mane spikes + drifting ember particles, tail/ear micro-motion.
+- **Hero Knight:** deep-red emissive-trim cape, red helmet plume, glowing visor slit, sword scaled ×1.25.
+- **Cohesion:** all characters share roughness 0.82 / specular 0.35 material language, 3/4 facing (±66°), feet planted via AABB ground alignment, blob contact shadows.
+
 ### spider.glb — Spider (bonus 4th enemy)
 - **Source pack:** Quaternius Animated Monsters (SpiderArmature series)
 - **Author:** Quaternius — quaternius.com
