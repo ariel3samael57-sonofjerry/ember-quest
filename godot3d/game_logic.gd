@@ -51,13 +51,26 @@ const BOSS_BONUS_XP := 60 # BattleEngine.kt:70
 const BOSS_NOVA_PERIOD := 3 # BattleEngine.kt:128  turnCount % 3 == 0
 const BOSS_EMBERS_PERIOD := 4 # BattleEngine.kt:154  turnCount % 4 == 0
 const BOSS_EMBERS_DAMAGE := 3 # BattleEngine.kt:155
+# v4 boss enrage (Godot-only; no Kotlin counterpart): when a boss's HP drops
+# strictly below 30% of max, it enrages once — attack +25% (rounded) for the
+# rest of the battle and a {"type": "boss_enrage"} event fires.
+const BOSS_ENRAGE_THRESHOLD := 0.30
+const BOSS_ENRAGE_ATTACK_MULT := 1.25
 const LOG_CAP := 8 # BattleEngine.kt:6  takeLast(8)
 
 # WorldMap.areas — GameModels.kt:24-29 (id, name, subtitle, unlockVictories, enemyScale)
+# v4 DEVIATION from Kotlin (4 areas -> 5): "Frost Hollow" (id "frost",
+# unlock 5, scale 3) is inserted between the caves and the ridge so the
+# stage select reads glade -> caves -> frost -> ridge -> citadel, and the
+# ridge's display name becomes "Ember Peak" (id stays "ridge" so saves and
+# Kotlin quest/branch ids keep working). Kotlin's own unlock/scale values
+# for glade/caves/ridge/citadel are unchanged; frost's 5/3 interpolates
+# between caves (3/2) and ridge (7/4).
 const AREAS := [
 	{"id": "glade", "name": "Ashen Glade", "subtitle": "A quiet forest with restless slimes.", "unlock_victories": 0, "enemy_scale": 0},
 	{"id": "caves", "name": "Whispering Caves", "subtitle": "Goblin scouts guard the crystal seams.", "unlock_victories": 3, "enemy_scale": 2},
-	{"id": "ridge", "name": "Ember Ridge", "subtitle": "Ash storms hide fierce fire-beasts.", "unlock_victories": 7, "enemy_scale": 4},
+	{"id": "frost", "name": "Frost Hollow", "subtitle": "Aurora-lit snowfields stalked by ice-beasts.", "unlock_victories": 5, "enemy_scale": 3},
+	{"id": "ridge", "name": "Ember Peak", "subtitle": "Ash storms hide fierce fire-beasts.", "unlock_victories": 7, "enemy_scale": 4},
 	{"id": "citadel", "name": "Obsidian Citadel", "subtitle": "A shattered fortress full of elite foes.", "unlock_victories": 13, "enemy_scale": 7},
 ]
 
@@ -72,11 +85,62 @@ const ENEMY_FAMILIES := [
 	# only reachable through the caves roster below). Same scaling formulas.
 	{"id": "ember_imp", "cycle": -1, "name": "Ember Imp", "drop": "Imp Ember", "base_hp": 32, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.12},
 	{"id": "stone_golem", "cycle": -1, "name": "Stone Golem", "drop": "Stone Heart", "base_hp": 56, "bonus_drop": "Warden Plate", "bonus_drop_chance": 0.14},
+	# v4 Frost Hollow families (cycle -1; reached via the frost roster).
+	# Name-prefix quirk applies as in Kotlin: "Frost " + "Frost Slime" reads
+	# "Frost Frost Slime", exactly like Kotlin's "Obsidian Obsidian Warden".
+	{"id": "frost_slime", "cycle": -1, "name": "Frost Slime", "drop": "Frost Gel", "base_hp": 30, "bonus_drop": "Moonleaf", "bonus_drop_chance": 0.18},
+	{"id": "frost_wolf", "cycle": -1, "name": "Frost Wolf", "drop": "Frost Fur", "base_hp": 42, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.14},
+	{"id": "ice_golem", "cycle": -1, "name": "Ice Golem", "drop": "Ice Heart", "base_hp": 60, "bonus_drop": "Warden Plate", "bonus_drop_chance": 0.14},
+	{"id": "frost_acolyte", "cycle": -1, "name": "Frost Acolyte", "drop": "Frost Rune", "base_hp": 38, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.16},
+	# v4 Ember Peak (ridge) families. ember_wolf above joins this roster too.
+	{"id": "ash_hound", "cycle": -1, "name": "Ash Hound", "drop": "Ash Fang", "base_hp": 44, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.14},
+	{"id": "magma_imp", "cycle": -1, "name": "Magma Imp", "drop": "Magma Ember", "base_hp": 36, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.12},
+	{"id": "ridge_drake_whelp", "cycle": -1, "name": "Drake Whelp", "drop": "Drake Scale", "base_hp": 52, "bonus_drop": "Warden Plate", "bonus_drop_chance": 0.15},
+	# v4 Obsidian Citadel families. "Warden Elite" contains both "Warden"
+	# (2-shard rule, BattleEngine.kt:70) and "Elite" (elite_breaker quest
+	# progress, BattleEngine.kt:96) — intended.
+	{"id": "citadel_sentinel", "cycle": -1, "name": "Citadel Sentinel", "drop": "Sentinel Plate", "base_hp": 58, "bonus_drop": "Warden Plate", "bonus_drop_chance": 0.16},
+	{"id": "void_acolyte", "cycle": -1, "name": "Void Acolyte", "drop": "Void Shard", "base_hp": 46, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.18},
+	{"id": "warden_elite", "cycle": -1, "name": "Warden Elite", "drop": "Obsidian Shard", "base_hp": 66, "bonus_drop": "Warden Plate", "bonus_drop_chance": 0.20},
 ]
 
-# v3: the Whispering Caves rotate a cavern roster (imp/goblin/golem/warden)
-# instead of the Glade cycle. Glade/ridge/citadel keep Kotlin parity.
+# Per-area rosters, indexed by the same (level - 1) % 4 cycle as Kotlin's
+# nextEnemy. v3 gave the caves a cavern roster; v4 generalizes that to
+# frost/ridge/citadel. The Glade keeps the pure Kotlin level cycle
+# (family_by_cycle) and has no entry here.
+const AREA_ROSTERS := {
+	"caves": ["ember_imp", "cave_goblin", "stone_golem", "obsidian_warden"],
+	"frost": ["frost_slime", "frost_wolf", "ice_golem", "frost_acolyte"],
+	"ridge": ["ember_wolf", "ash_hound", "magma_imp", "ridge_drake_whelp"],
+	"citadel": ["citadel_sentinel", "void_acolyte", "warden_elite", "obsidian_warden"],
+}
+# Back-compat alias (v3 name for the caves roster).
 const CAVERN_ROSTER := ["ember_imp", "cave_goblin", "stone_golem", "obsidian_warden"]
+
+# v4 scene asset map for the coordinator: family id -> model + restyle note
+# + suggested target height in meters (battle.gd ENEMY_HEIGHTS convention).
+# Restyles reuse an existing CC0 model with a material/palette pass in
+# battle.gd's _style_character; see assets/MODEL_NOTES_V4.md.
+const FAMILY_MODELS := {
+	"frost_slime": {"asset": "res://assets/slime.glb", "restyle": "ice: pale cyan glossy/translucent, frost core", "target_height": 1.02},
+	"frost_wolf": {"asset": "res://assets/wolf.glb", "restyle": "ice: white-grey fur, cyan eyes, snow-drift particles", "target_height": 1.2},
+	"ice_golem": {"asset": "res://assets/golem.glb", "restyle": "ice: pale blue stone, cyan core glow", "target_height": 2.6},
+	"frost_acolyte": {"asset": "res://assets/warden_mage.glb", "restyle": "ice: frost-blue robe tint, cyan orb, snow rune ring", "target_height": 2.1},
+	"ash_hound": {"asset": "res://assets/wolf.glb", "restyle": "ash: charcoal-grey fur, dull orange eyes, ash-drift particles", "target_height": 1.15},
+	"magma_imp": {"asset": "res://assets/imp.glb", "restyle": "magma: dark basalt skin, emissive orange cracks/trident", "target_height": 1.15},
+	"ridge_drake_whelp": {"asset": "res://assets/drake_whelp.glb", "restyle": "ember: warm red-orange palette (native Main/Wings materials)", "target_height": 1.6},
+	"citadel_sentinel": {"asset": "res://assets/sentinel.glb", "restyle": "obsidian: dark tint, purple eye glow, rune trim", "target_height": 2.3},
+	"void_acolyte": {"asset": "res://assets/warden_mage.glb", "restyle": "void: deep purple tint, violet orb, void rune ring", "target_height": 2.1},
+	"warden_elite": {"asset": "res://assets/warden_mage.glb", "restyle": "elite: obsidian + gold trim, larger scale, brighter core", "target_height": 2.6},
+}
+
+# v4 boss model map: boss kind id (boss_enemy "id") -> model + restyle +
+# scale multiplier over the family's normal target height.
+const BOSS_MODELS := {
+	"boss_frost": {"asset": "res://assets/golem.glb", "restyle": "Frost Colossus: ice golem, cyan core, frost breath particles", "scale_mult": 1.6, "target_height": 4.1},
+	"boss_storm": {"asset": "res://assets/drake_whelp.glb", "restyle": "Storm Drake: drake at 2.2x, storm-grey/blue palette, lightning arcs", "scale_mult": 2.2, "target_height": 3.5},
+	"boss_guardian": {"asset": "res://assets/warden_mage.glb", "restyle": "Guardian: obsidian warden-mage, gold-trim elite pass", "scale_mult": 1.3, "target_height": 3.2},
+}
 
 # ---------------------------------------------------------------------------
 # State (mirrors GameState — GameModels.kt:33-45)
@@ -91,6 +155,7 @@ var quests: Array = [] # Array[Dictionary]
 var current_area := "glade"
 var selected_branch := ""
 var bosses_defeated := 0
+var last_boss_defeated_area := "" # v4: area id of the most recent boss victory ("" = none yet); coordinator-readable
 var story_chapter := 0
 var enemy_burn_turns := 0
 var enemy_turn_count := 0
@@ -171,6 +236,34 @@ static func area_by_id(area_id: String) -> Dictionary:
 	return AREAS[0] # Kotlin: firstOrNull ?: areas.first() (BattleEngine.kt:174)
 
 
+## Position of an area in AREAS order (glade 0 ... citadel 4); -1 if unknown.
+static func area_index(area_id: String) -> int:
+	for i in AREAS.size():
+		if AREAS[i]["id"] == area_id:
+			return i
+	return -1
+
+
+## True when total_victories meets the area's unlock threshold
+## (BattleEngine.travel gate, BattleEngine.kt:325-331).
+static func area_unlocked(area_id: String, total_victories: int) -> bool:
+	var area := area_by_id(area_id)
+	if area["id"] != area_id:
+		return false
+	return total_victories >= int(area["unlock_victories"])
+
+
+## The 4 family ids an area rotates by level cycle. The Glade has no
+## AREA_ROSTERS entry; its roster is the Kotlin cycle itself.
+static func area_roster(area_id: String) -> Array:
+	if AREA_ROSTERS.has(area_id):
+		return (AREA_ROSTERS[area_id] as Array).duplicate()
+	var roster: Array = []
+	for cycle in 4:
+		roster.append(String(family_by_cycle(cycle)["id"]))
+	return roster
+
+
 static func family_by_id(enemy_id: String) -> Dictionary:
 	for family in ENEMY_FAMILIES:
 		if family["id"] == enemy_id:
@@ -205,17 +298,19 @@ static func make_enemy(enemy_id: String, level: int, area_id: String) -> Diction
 		"hp": hp, "max_hp": hp,
 		"attack": 6 + scale * 2, "defense": 1 + scale / 2,
 		"gold_reward": 12 + scale * 3, "xp_reward": 16 + scale * 5,
-		"drop": family["drop"], "is_boss": false,
+		"drop": family["drop"], "is_boss": false, "enraged": false,
 		"bonus_drop": family["bonus_drop"], "bonus_drop_chance": family["bonus_drop_chance"],
 	}
 
 
 ## BattleEngine.nextEnemy (BattleEngine.kt:173-193): family cycles by hero level.
 ## v3 deviation (documented): the caves rotate CAVERN_ROSTER by the same cycle.
+## v4: frost/ridge/citadel rotate their AREA_ROSTERS the same way; the
+## Glade keeps the pure Kotlin cycle.
 static func next_enemy(level: int, area_id: String = "glade") -> Dictionary:
 	var cycle: int = (level - 1) % 4
-	if area_id == "caves":
-		return make_enemy(String(CAVERN_ROSTER[cycle]), level, area_id)
+	if AREA_ROSTERS.has(area_id):
+		return make_enemy(String(AREA_ROSTERS[area_id][cycle]), level, area_id)
 	return make_enemy(String(family_by_cycle(cycle)["id"]), level, area_id)
 
 
@@ -226,13 +321,34 @@ static func initial_enemy() -> Dictionary:
 	return {
 		"id": "moss_slime", "name": "Moss Slime", "hp": 36, "max_hp": 36,
 		"attack": 9, "defense": 2, "gold_reward": 12, "xp_reward": 18,
-		"drop": "Slime Core", "is_boss": false, "bonus_drop": "", "bonus_drop_chance": 0.0,
+		"drop": "Slime Core", "is_boss": false, "enraged": false, "bonus_drop": "", "bonus_drop_chance": 0.0,
 	}
+
+
+## Boss kind id for a bosses-defeated count (BattleEngine.kt:211 rotation).
+static func boss_kind_id(bosses_defeated_count: int) -> String:
+	match bosses_defeated_count % 3:
+		1:
+			return "boss_frost"
+		2:
+			return "boss_storm"
+		_:
+			return "boss_guardian"
+
+
+## Enraged attack value: base attack +25%, rounded to nearest (halves away
+## from zero, Godot round()).
+static func boss_enrage_attack(base_attack: int) -> int:
+	return int(round(float(base_attack) * BOSS_ENRAGE_ATTACK_MULT))
 
 
 ## Regional boss — BattleEngine.kt:210-220. bossKind = bossesDefeated % 3
 ## rotates kind only; boss level = hero.level + area.enemyScale.
 ## All divisions are Kotlin Int division (truncating).
+## Per-area mapping (v4): every area's boss is this same rotation with the
+## area's display name prefixed (e.g. "Frost Hollow Frost Colossus",
+## "Ember Peak Storm Drake", "Obsidian Citadel Guardian") — Kotlin parity.
+## "base_attack" preserves the pre-enrage attack; "enraged" starts false.
 static func boss_enemy(bosses_defeated_count: int, hero_level: int, area_id: String) -> Dictionary:
 	var area := area_by_id(area_id)
 	var level: int = hero_level + int(area["enemy_scale"])
@@ -240,22 +356,25 @@ static func boss_enemy(bosses_defeated_count: int, hero_level: int, area_id: Str
 	match bosses_defeated_count % 3:
 		1:
 			var hp := 125 + level * 12
+			var atk := 10 + level * 11 / 4
 			return {"id": "boss_frost", "name": area_name + " Frost Colossus", "hp": hp, "max_hp": hp,
-				"attack": 10 + level * 11 / 4, "defense": 4 + level * 3 / 4,
+				"attack": atk, "base_attack": atk, "defense": 4 + level * 3 / 4,
 				"gold_reward": 85 + level * 8, "xp_reward": 65 + level * 8,
-				"drop": "Frost Core", "is_boss": true, "bonus_drop": "", "bonus_drop_chance": 0.0}
+				"drop": "Frost Core", "is_boss": true, "enraged": false, "bonus_drop": "", "bonus_drop_chance": 0.0}
 		2:
 			var hp := 115 + level * 13
+			var atk := 12 + level * 11 / 4
 			return {"id": "boss_storm", "name": area_name + " Storm Drake", "hp": hp, "max_hp": hp,
-				"attack": 12 + level * 11 / 4, "defense": 2 + level * 3 / 4,
+				"attack": atk, "base_attack": atk, "defense": 2 + level * 3 / 4,
 				"gold_reward": 95 + level * 8, "xp_reward": 70 + level * 8,
-				"drop": "Storm Scale", "is_boss": true, "bonus_drop": "", "bonus_drop_chance": 0.0}
+				"drop": "Storm Scale", "is_boss": true, "enraged": false, "bonus_drop": "", "bonus_drop_chance": 0.0}
 		_:
 			var hp := 110 + level * 15
+			var atk := 12 + level * 11 / 4
 			return {"id": "boss_guardian", "name": area_name + " Guardian", "hp": hp, "max_hp": hp,
-				"attack": 12 + level * 11 / 4, "defense": 3 + level * 3 / 4,
+				"attack": atk, "base_attack": atk, "defense": 3 + level * 3 / 4,
 				"gold_reward": 70 + level * 8, "xp_reward": 55 + level * 8,
-				"drop": "Obsidian Shard", "is_boss": true, "bonus_drop": "", "bonus_drop_chance": 0.0}
+				"drop": "Obsidian Shard", "is_boss": true, "enraged": false, "bonus_drop": "", "bonus_drop_chance": 0.0}
 
 
 ## Story encounters — BattleEngine.kt:233-234.
@@ -266,12 +385,12 @@ static func story_enemy(chapter: int, hero_level: int, area_id: String) -> Dicti
 		return {"id": "story_beacon", "name": "Story: Beacon Sentinel", "hp": hp, "max_hp": hp,
 			"attack": 8 + level * 2, "defense": 2 + level / 2,
 			"gold_reward": 45 + level * 4, "xp_reward": 40 + level * 5,
-			"drop": "Ancient Rune", "is_boss": false, "bonus_drop": "Moonleaf", "bonus_drop_chance": 0.35}
+			"drop": "Ancient Rune", "is_boss": false, "enraged": false, "bonus_drop": "Moonleaf", "bonus_drop_chance": 0.35}
 	var hp := 95 + level * 14
 	return {"id": "story_gate", "name": "Story: Gate Warden Elite", "hp": hp, "max_hp": hp,
 		"attack": 10 + level * 2, "defense": 3 + level / 2,
 		"gold_reward": 65 + level * 5, "xp_reward": 55 + level * 6,
-		"drop": "Warden Plate", "is_boss": false, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.45}
+		"drop": "Warden Plate", "is_boss": false, "enraged": false, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.45}
 
 
 ## Boss signature move name — BattleEngine.kt:167-171.
@@ -325,6 +444,7 @@ func new_game() -> void:
 	current_area = "glade"
 	selected_branch = ""
 	bosses_defeated = 0
+	last_boss_defeated_area = ""
 	story_chapter = 0
 	enemy_burn_turns = 0
 	enemy_turn_count = 0
@@ -367,7 +487,11 @@ func _clear_pending() -> void:
 
 ## Scene API: start a battle against a chosen family at Kotlin scaling
 ## (scale = hero.level + area enemyScale, BattleEngine.kt:182).
-## enemy_id: "moss_slime" | "cave_goblin" | "ember_wolf" | "obsidian_warden".
+## enemy_id: any ENEMY_FAMILIES id ("moss_slime", "cave_goblin",
+## "ember_wolf", "obsidian_warden", "ember_imp", "stone_golem",
+## "frost_slime", "frost_wolf", "ice_golem", "frost_acolyte", "ash_hound",
+## "magma_imp", "ridge_drake_whelp", "citadel_sentinel", "void_acolyte",
+## "warden_elite").
 ## With no enemy_id, begins the staged battle as-is (the opening slime
 ## after new_game(), or the foe staged by start_next()); if none is
 ## staged, falls back to start_next_battle().
@@ -419,6 +543,35 @@ func current_enemy_id() -> String:
 	return String(enemy.get("id", "moss_slime"))
 
 
+## v4: true once the current boss has enraged (HP fell below 30% of max).
+func is_boss_enraged() -> bool:
+	return bool(enemy.get("is_boss", false)) and bool(enemy.get("enraged", false))
+
+
+## v4: boss phase — 2 once enraged, otherwise 1 (non-bosses report 1).
+func boss_phase() -> int:
+	return 2 if is_boss_enraged() else 1
+
+
+## v4 boss enrage check: fires at most once per battle, the first time a
+## living boss's HP is strictly below BOSS_ENRAGE_THRESHOLD of max. Boosts
+## attack to boss_enrage_attack(base_attack) and appends a boss_enrage
+## event. Called after every HP reduction that cannot end the battle
+## (player strike, burn tick).
+func _check_boss_enrage(events: Array) -> void:
+	if not bool(enemy.get("is_boss", false)) or bool(enemy.get("enraged", false)):
+		return
+	var hp := int(enemy["hp"])
+	if hp <= 0 or float(hp) >= BOSS_ENRAGE_THRESHOLD * float(int(enemy["max_hp"])):
+		return
+	var base_attack := int(enemy.get("base_attack", enemy["attack"]))
+	enemy["enraged"] = true
+	enemy["attack"] = boss_enrage_attack(base_attack)
+	_push_log("%s ENRAGES! Its attack surges!" % enemy["name"])
+	events.append({"type": "boss_enrage", "enemy_id": enemy["id"], "attack_before": base_attack,
+		"attack_after": enemy["attack"], "enemy_hp_after": hp, "phase": 2})
+
+
 # ---------------------------------------------------------------------------
 # v3 persistence — JSON save at user://emberquest_save.json.
 # Stores hero progression (level/xp/gold/gems/potions/equipment...), area,
@@ -437,6 +590,7 @@ func save_game(path: String = SAVE_PATH) -> bool:
 		"quests": quests.duplicate(true),
 		"current_area": current_area,
 		"bosses_defeated": bosses_defeated,
+		"last_boss_defeated_area": last_boss_defeated_area,
 		"story_chapter": story_chapter,
 	}
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -482,6 +636,7 @@ func load_game(path: String = SAVE_PATH) -> bool:
 	quests = data.get("quests", default_quests())
 	current_area = String(area_by_id(String(data.get("current_area", "glade")))["id"])
 	bosses_defeated = int(data.get("bosses_defeated", 0))
+	last_boss_defeated_area = String(data.get("last_boss_defeated_area", ""))
 	story_chapter = int(data.get("story_chapter", 0))
 	enemy = next_enemy(int(hero["level"]), current_area)
 	_reset_battle_fields()
@@ -662,6 +817,7 @@ func _player_phase(action: int) -> Array:
 		battle_finished.emit(true)
 		return out
 
+	_check_boss_enrage(events) # v4: a strike that crosses 30% enrages before the enemy turn
 	_awaiting_enemy_turn = true
 	return _emit_all(events)
 
@@ -716,6 +872,7 @@ func enemy_turn() -> Array:
 			_push_log("Burn deals %d damage to %s." % [dealt, enemy["name"]])
 		events.append({"type": "burn", "damage": dealt, "enemy_hp_after": enemy["hp"], "burn_turns_after": enemy_burn_turns})
 
+	_check_boss_enrage(events) # v4: burn can cross the 30% line; the boosted attack applies this same turn
 	enemy_turn_count += 1 # BattleEngine.kt:127
 	var boss_nova: bool = bool(enemy["is_boss"]) and enemy_turn_count % BOSS_NOVA_PERIOD == 0 # BattleEngine.kt:128
 	var raw := maxi(int(enemy["attack"]) - int(hero["defense"]), 1) # BattleEngine.kt:129
@@ -855,6 +1012,7 @@ func _process_victory() -> Array:
 
 	if is_boss:
 		bosses_defeated += 1
+		last_boss_defeated_area = current_area # v4 coordinator flag
 	enemy_burn_turns = 0 # BattleEngine.kt:113
 	enemy_turn_count = 0
 	_battle_over = true
@@ -862,6 +1020,7 @@ func _process_victory() -> Array:
 	_commit_round()
 	events.append({"type": "victory", "gold": gold_gain, "xp": xp_gain, "shards": shard_gain,
 		"drop": enemy["drop"], "bonus_drop": enemy["bonus_drop"] if bonus_dropped else "",
+		"is_boss": is_boss, "area": current_area,
 		"level_ups": level_ups, "hero": hero.duplicate()})
 	for level_up in level_ups:
 		var level_event := {"type": "level_up"}
@@ -944,6 +1103,8 @@ func _scene_kind(event: Dictionary) -> String:
 			return "enemy_miss" if bool(event.get("dodged", false)) else "enemy_strike"
 		"burn":
 			return "burn_tick"
+		"boss_enrage":
+			return "boss_enrage"
 		"victory":
 			return "enemy_died"
 		"defeat":
@@ -964,6 +1125,8 @@ func snapshot() -> Dictionary:
 		"hero_chill_turns": hero_chill_turns, "hero_shock_turns": hero_shock_turns,
 		"critical_chance": critical_chance, "dodge_chance": dodge_chance,
 		"current_area": current_area, "bosses_defeated": bosses_defeated, "story_chapter": story_chapter,
+		"last_boss_defeated_area": last_boss_defeated_area,
+		"boss_enraged": is_boss_enraged(), "boss_phase": boss_phase(),
 	}
 
 

@@ -9,7 +9,9 @@ config/name="Ember Quest 3D"
 config/description="Ember Quest Godot 3D prototype — Ashen Glade battle slice"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
+boot_splash/image="res://splash.png"
+boot_splash/bg_color=Color(0.03, 0.012, 0.008, 1)
 
 [display]
 

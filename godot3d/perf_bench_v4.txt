@@ -1,0 +1,24 @@
+SELFTEST accessibility roundtrip: PASS
+SELFTEST apply_to_theme default_font_size=32 (expect 32)
+SELFTEST tier Lv1: Lv 1 · plain blade · crimson cape
+SELFTEST tier Lv3: Lv 3 · faint-glowing blade · crimson cape
+SELFTEST tier Lv5: Lv 5 · azure blade · royal cape
+SELFTEST tier Lv8: Lv 8 · golden blade · royal cape
+SELFTEST tier Lv10: Lv 10 · ember-flame blade · gold-trimmed black cape
+SELFTEST tier Lv12: Lv 12 · ember-flame blade · gold-trimmed black cape
+SELFTEST count_up tween created: PASS
+SELFTEST fade tween created: PASS
+PERF_BENCH phase A (v3 vanilla) started
+PERF_BENCH hero tier Lv10: { "level": 10, "sword_tier": 4, "sword_glow": "ember_flames", "cape_tier": 2, "cape": "gold_trimmed_black", "sword_found": true, "cape_found": true, "cape_cloth_found": true, "light_added": true, "particles_added": true, "trim_added": true }
+PERF_BENCH outlines applied to 24 surfaces
+PERF_BENCH phase B (v4 features on) started
+PERF_BENCH hero tier Lv10: { "level": 10, "sword_tier": 4, "sword_glow": "ember_flames", "cape_tier": 2, "cape": "gold_trimmed_black", "sword_found": true, "cape_found": true, "cape_cloth_found": true, "light_added": true, "particles_added": true, "trim_added": true }
+PERF_BENCH outlines applied to 11 surfaces
+PERF_BENCH hero tier Lv10: { "level": 10, "sword_tier": 4, "sword_glow": "ember_flames", "cape_tier": 2, "cape": "gold_trimmed_black", "sword_found": true, "cape_found": true, "cape_cloth_found": true, "light_added": true, "particles_added": true, "trim_added": true }
+PERF_BENCH outlines applied to 11 surfaces
+PERF_BENCH actions=11
+PERF_BENCH phase A vanilla frames=51 avg_ms=307.32 p95_ms=383.02 worst_ms=397.15 fps=3.3 draw_calls_avg=299 draw_calls_max=313 primitives_avg=122306 primitives_max=135941
+PERF_BENCH phase B v4-on frames=129 avg_ms=350.39 p95_ms=424.98 worst_ms=542.28 fps=2.9 draw_calls_avg=343 draw_calls_max=363 primitives_avg=173030 primitives_max=189091
+PERF_BENCH texture_mem_max_bytes=31839292
+PERF_BENCH logic battles=300 rounds=610 total_ms=25.8 ms_per_round=0.042 ms_per_battle=0.09
+PERF_BENCH sizes assets_total=12986846 textures=369141 glb=10806496 audio=1788887 root_png=5274721

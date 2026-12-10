@@ -232,4 +232,160 @@ trees) or normalize on import.
 - **skeleton.glb** — KayKit Skeletons Warrior (CC0), 4.86 MB. Found but not
   cast in v3 (caves roster is imp/goblin/golem/warden); moved out of the
   project to `../godot3d-unused/` so it doesn't bloat the APK. Available
-  for a future area.
+  for a future area. (Promoted into the project in v4 as `sentinel.glb` —
+  see v4 additions below.)
+
+## v4 additions (2026-12-10, full roster / bosses / new areas — Worker A)
+
+Full per-model notes, hunt log, and restyle table: `assets/MODEL_NOTES_V4.md`.
+New model bytes: **5,132,516** (budget < 6 MB). The family→model map with
+restyle notes and target heights is `FAMILY_MODELS` / `BOSS_MODELS` in
+`game_logic.gd`.
+
+### New enemy/boss models (v4 hunt, all CC0)
+- **drake_whelp.glb** — Quaternius Dragon (Animated Monsters) via Poly Pizza
+  mirror (CC0), 268,896 B. Cast as the Ember Peak **Drake Whelp** (1.6 m)
+  and, at 2.2× with a storm restyle, as the **Storm Drake** boss.
+  Animations: `DragonArmature|Dragon_Attack/Attack2/Hit/Death/Flying`.
+- **sentinel.glb** — KayKit Skeletons Warrior (CC0), 4,863,620 B. The v3
+  banked skeleton, promoted byte-identical from `../godot3d-unused/`.
+  Cast as the **Citadel Sentinel** (obsidian restyle, 2.3 m). No weapon
+  mesh embedded (pack ships weapons as separate files; unarmed clips
+  work as-is). Most of its size is the 95-clip KayKit animation set.
+
+### Restyle cast (existing CC0 models, palette/material pass in battle.gd)
+- **Frost Hollow:** Frost Slime = slime.glb ice; Frost Wolf = wolf.glb ice;
+  Ice Golem = golem.glb ice; Frost Acolyte = warden_mage.glb ice (2.1 m).
+- **Ember Peak:** Ash Hound = wolf.glb ash; Magma Imp = imp.glb magma.
+- **Obsidian Citadel:** Void Acolyte = warden_mage.glb void (2.1 m);
+  Warden Elite = warden_mage.glb elite (2.6 m).
+- **Bosses:** Frost Colossus = golem.glb ice at 1.6× (4.1 m); Storm Drake
+  = drake_whelp.glb at 2.2× storm; Guardian = warden_mage.glb obsidian
+  at 1.3× (3.2 m).
+
+### New stages (areas_v4.gd, procedural — no new prop downloads)
+- **Frost Hollow:** snow ground + ice disc, prism ice-crystal clusters,
+  snow-capped Kenney pines, additive aurora bands, snowfall particles.
+- **Ember Peak:** basalt ground, lava pools + ember vents (flicker lights
+  returned for the coordinator), ashfall, volcano backdrop.
+- **Obsidian Citadel:** obsidian pillars with emissive rune strips, rune
+  ring floor, floating shards (bob via `base_y`/`phase` meta), purple rim.
+- Built from existing Kenney props + Godot primitives, mirroring
+  battle.gd's glade/cavern stage style. Each builder returns the stage
+  root plus environment colors and animation node lists (API documented
+  at the top of areas_v4.gd).
+
+## v4 additions (2026-12-10, Worker C: visual polish / accessibility / icon / performance)
+
+### Icon + boot splash (original renders of CC0 assets)
+- **icon.png** (512x512, project root) — KayKit knight (hero.glb, CC0) in a
+  sword-raised chop wind-up pose on a dark ember-gradient backdrop with
+  drifting ember particles; rendered headless by `icon_capture.gd`
+  (xvfb + opengl3, same pattern as capture.gd). Verified readable at 64px.
+  `project.godot`: `config/icon="res://icon.png"` (icon.svg kept in repo).
+- **splash.png** (1080x2400, project root) — "EMBER QUEST / ASHEN GLADE"
+  title over the full-body knight on the same ember backdrop.
+  `project.godot`: `application/boot_splash/image="res://splash.png"`,
+  `boot_splash/bg_color=Color(0.03, 0.012, 0.008, 1)`.
+- Regenerate: `xvfb-run godot --path . --rendering-driver opengl3
+  --resolution 512x512 -s icon_capture.gd -- icon` (or `--resolution
+  1080x2400 ... -- splash`).
+
+### Accessibility + hero tiers + battle FX (new scripts, no new assets)
+- **accessibility.gd** (`class_name Accessibility`, RefCounted) — settings
+  {high_contrast, text_size normal/large, reduce_flash} persisted to
+  `user://emberquest_accessibility.json` (same FileAccess+JSON convention as
+  the v3 settings file, kept separate). `apply_to_theme(Theme)` (HC panels,
+  3px borders, white text; large text x1.25), `apply_to_control_tree(Control)`
+  (scales battle.gd's per-control font overrides from stashed bases, HC
+  stylebox pass, restores originals when toggled off), fresnel
+  `make_outline_material()` + `apply_outlines(root, enabled)` (appended at
+  the end of each material's next_pass chain, after the v3 rim pass), and
+  reduce-flash flags `flash_enabled()` / `shake_scale()` (0.25) /
+  `flash_alpha_scale()`.
+- **hero_tiers.gd** (`class_name HeroTiers`) — `apply_tier(hero_root, level)`
+  returns a logging Dictionary. Sword: Lv3 faint emissive, Lv5 blue glow +
+  OmniLight3D, Lv8 gold, Lv10+ gold + ember-flame GPUParticles3D on the
+  blade. Cape: Lv1 deep red (v3), Lv5 royal blue, Lv10 black + gold emission
+  + gold trim strips on the cape-cloth panel. Relies on battle.gd v3 node
+  names `1H_Sword` and `Knight_Cape`, plus the unnamed BoxMesh
+  (0.52x0.95x0.03) cape cloth under the chest BoneAttachment3D; every
+  lookup is defensive (missing node = silent skip, reported in the
+  Dictionary). Idempotent across re-applies.
+- **battle_fx.gd** (`class_name BattleFx`) — `count_up_label(label, from, to,
+  duration, prefix, suffix)` rewards tally tween and
+  `fade_transition(control, fade_in, duration, instant)` screen fades; both
+  return their Tween and kill any previous helper tween on the same control.
+
+### Texture audit + golem recompression
+- Audit result: **no texture in the project exceeds 1024px.** The golem
+  files named `*-2048x2048` were already downscaled in v3 (base-color JPGs
+  are 512x512, roughness PNGs 256x256; embedded copies inside golem.glb
+  match). Largest textures: hero/warden/skeleton atlases at 1024x1024.
+  Nothing needed a resize to hit the 1K target.
+- Recompression pass (ffmpeg, same filenames/dimensions, keep-if-smaller):
+  5 base-color JPGs re-encoded at q:v 3, 2 of 5 roughness PNGs shrank under
+  max compression. **Golem texture total 388,169 -> 318,054 bytes
+  (70,115 bytes saved, -18%).** Note: Godot imports these losslessly
+  (compress/mode=0), so the saving is in source/repo size; VRAM cost was
+  already at the 512/256 level.
+- Size audit (perf_bench): assets/ total 12,986,846 B (GLB 10,806,496 B,
+  audio 1,788,887 B, loose textures 369,141 B). **Project-root PNGs total
+  5,274,721 B and ship in the APK** under the current
+  `export_filter="all_resources"` with no exclude filter — coordinator
+  should add an exclude filter (e.g. `godot3d-*.png,*-battle.png`) or move
+  screenshots out of the project; that change is outside Worker C's files.
+
+### Performance (perf_bench.gd)
+- `perf_bench.gd` runs a scripted ~60 s battle (time-based action cadence):
+  phase A 15 s v3-vanilla, phase B 45 s with v4 features on (HC outlines on
+  hero+enemy, Lv10 hero tier, count-up label), plus a GameLogic
+  microbenchmark and the size audit above. Full output:
+  `perf_bench_v4.txt`. The v3 perf evidence (godot3d-v3-perf-final.png) is
+  screenshot-only — no numeric v3 baseline exists in the repo — so phase A
+  serves as the in-run v3 baseline.
+- Measured 2026-12-10, xvfb + opengl3 **software GL (llvmpipe) on a 1.5-CPU
+  shared VM** — absolute frame times do not predict phone performance; use
+  the A/B delta and draw-call counts:
+  - 360x800 run: A avg 307.3 ms / p95 383.0 / worst 397.2, draw calls 299
+    avg (313 max), primitives 122k avg. B avg 350.4 ms / p95 425.0 / worst
+    542.3, draw calls 343 avg (363 max), primitives 173k avg. Texture
+    memory max 31.8 MB. Logic: 0.042 ms/round, 0.09 ms/battle (300
+    battles, 610 rounds) — logic cost is negligible vs rendering.
+  - 540x1200 run: A avg 518.7 ms, draws 279; B avg 620.3 ms, draws 313.
+  - v4 feature cost: roughly +14-20% frame time under software GL, +34-44
+    draw calls (outline pass re-draws 24 character surfaces; particles and
+    trim add the rest). On a phone GPU the added draw calls are minor; the
+    outline pass doubles vertex work on character meshes only.
+- Self-tests in perf_bench all PASS: accessibility save/load roundtrip,
+  theme apply, tier descriptions Lv1-12, count-up/fade tween creation, and
+  Lv10 tier application on the live hero (sword/cape/cloth all found, light
+  + particles + trim added).
+
+## v4 coordinator integration notes (2026-12-10)
+
+- Battle flow wiring (`battle.gd`): map/shop/hero screens, boss challenges
+  with intro sweep + enrage presentation + slow-mo death, victory/defeat
+  result panel with gold count-up, XP bar + tappable inventory strip,
+  level-up allocation panel, area fade transitions, accessibility toggles
+  on the title screen (contrast / text size / flash), hero equipment tiers
+  applied at spawn and on level-up, Frost/Peak/Citadel stage sets via
+  `areas_v4.gd` with shard-bob/aurora-pulse/lava-flicker animation.
+- Save schema v4 (`user://emberquest_save.json` via `progression.gd`);
+  v3 saves migrate (unlocks derived from victories, `ridge`→`peak`).
+- Naming quirk kept for Kotlin parity: frost-area foes read e.g. "Frost
+  Frost Wolf" (area prefix + family name), matching the original game.
+- Boss rotation: challenge boss kind cycles guardian→drake→sentinel by
+  `bosses_defeated % 3`; first-clear rewards key on the area, not the kind.
+- Elixir use from the inventory strip does not consume a turn (documented
+  deviation; potion use goes through the normal action path).
+- Exports: preset.0 "Android" debug vc4 (`com.emberquest.godot3d.debug`),
+  preset.1 "Android Release" AAB vc4/1.0.0 (`com.emberquest.game`) with
+  keystore placeholders injected at build time only. Android build
+  template installed under `android/build/` (`.build_version` 4.7.stable).
+- Release AAB (2026-12-10) was assembled manually (aapt2 convert →
+  protobuf manifest patch → bundletool) because this sandbox blocks
+  Java↔Java TCP, which Gradle's daemon requires; the gradle path in
+  `play/release_preset_draft.cfg` remains the build of record for CI.
+  The manual AAB uses release native libs, debuggable=false, zero
+  permissions, and passed bundletool validate + 16 KB checks.

@@ -147,8 +147,8 @@ func _test_enemy_scaling() -> void:
 	check_eq(golem["defense"], 3, "caves L3 golem def = 1 + 5/2 (int div)")
 	check_eq(GL.next_enemy(4, "caves")["id"], "obsidian_warden", "caves L4 = warden")
 	check_eq(GL.next_enemy(5, "caves")["id"], "ember_imp", "caves L5 cycles to imp")
-	# Ridge/citadel keep the Kotlin cycle (parity outside caves).
-	check_eq(GL.next_enemy(1, "ridge")["id"], "moss_slime", "ridge L1 keeps Kotlin cycle")
+	# v4: ridge/citadel rotate their own rosters (supersedes Kotlin cycle parity).
+	check_eq(GL.next_enemy(1, "ridge")["id"], "ember_wolf", "ridge L1 = v4 ridge roster cycle 0")
 	var citadel_warden := GL.make_enemy("obsidian_warden", 4, "citadel") # scale = 4 + 7 = 11
 	check_eq(citadel_warden["name"], "Obsidian Obsidian Warden", "citadel warden double-prefix quirk")
 	check_eq(citadel_warden["hp"], 136, "citadel warden hp = 48 + 11*8")

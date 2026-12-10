@@ -16,11 +16,29 @@ const ENEMY_ASSETS := {
 	"obsidian_warden": "res://assets/warden_mage.glb",
 	"ember_imp": "res://assets/imp.glb",
 	"stone_golem": "res://assets/golem.glb",
+	# v4 roster (assets per GameLogic.FAMILY_MODELS; restyles in _style_character)
+	"frost_slime": "res://assets/slime.glb",
+	"frost_wolf": "res://assets/wolf.glb",
+	"ice_golem": "res://assets/golem.glb",
+	"frost_acolyte": "res://assets/warden_mage.glb",
+	"ash_hound": "res://assets/wolf.glb",
+	"magma_imp": "res://assets/imp.glb",
+	"ridge_drake_whelp": "res://assets/drake_whelp.glb",
+	"citadel_sentinel": "res://assets/sentinel.glb",
+	"void_acolyte": "res://assets/warden_mage.glb",
+	"warden_elite": "res://assets/warden_mage.glb",
+	# v4 bosses (GameLogic.BOSS_MODELS)
+	"boss_frost": "res://assets/golem.glb",
+	"boss_storm": "res://assets/drake_whelp.glb",
+	"boss_guardian": "res://assets/warden_mage.glb",
 }
 const ENEMY_ASSET_FALLBACKS := {
 	"cave_goblin": "res://assets/goblin.glb",
 	"ember_imp": "res://assets/skeleton.glb",
 	"stone_golem": "res://assets/warden_mage.glb",
+	"ridge_drake_whelp": "res://assets/imp.glb",
+	"boss_storm": "res://assets/imp.glb",
+	"citadel_sentinel": "res://assets/warden_mage.glb",
 }
 const ENEMY_HEIGHTS := {
 	"moss_slime": 1.02,
@@ -29,6 +47,19 @@ const ENEMY_HEIGHTS := {
 	"obsidian_warden": 2.45,
 	"ember_imp": 1.15,
 	"stone_golem": 2.6,
+	"frost_slime": 1.02,
+	"frost_wolf": 1.2,
+	"ice_golem": 2.6,
+	"frost_acolyte": 2.1,
+	"ash_hound": 1.15,
+	"magma_imp": 1.15,
+	"ridge_drake_whelp": 1.6,
+	"citadel_sentinel": 2.3,
+	"void_acolyte": 2.1,
+	"warden_elite": 2.6,
+	"boss_frost": 4.1,
+	"boss_storm": 3.5,
+	"boss_guardian": 3.2,
 }
 const ENEMY_NAMES := {
 	"moss_slime": "Moss Slime",
@@ -37,9 +68,27 @@ const ENEMY_NAMES := {
 	"obsidian_warden": "Obsidian Warden",
 	"ember_imp": "Ember Imp",
 	"stone_golem": "Stone Golem",
+	"frost_slime": "Frost Slime",
+	"frost_wolf": "Frost Wolf",
+	"ice_golem": "Ice Golem",
+	"frost_acolyte": "Frost Acolyte",
+	"ash_hound": "Ash Hound",
+	"magma_imp": "Magma Imp",
+	"ridge_drake_whelp": "Drake Whelp",
+	"citadel_sentinel": "Citadel Sentinel",
+	"void_acolyte": "Void Acolyte",
+	"warden_elite": "Warden Elite",
+	"boss_frost": "Frost Colossus",
+	"boss_storm": "Storm Drake",
+	"boss_guardian": "Guardian",
 }
 const AREA_GLADE := "glade"
 const AREA_CAVES := "caves"
+const AREA_FROST := "frost"
+const AREA_RIDGE := "ridge"
+const AREA_CITADEL := "citadel"
+# Logic area ids in progression order (progression.gd calls ridge "peak").
+const AREA_ORDER := ["glade", "caves", "frost", "ridge", "citadel"]
 const AUDIO_FILES := {
 	"swing": "res://assets/audio/swing.ogg",
 	"hit": "res://assets/audio/hit.ogg",
@@ -153,6 +202,7 @@ var hero_cape_cloth: MeshInstance3D
 
 # UI refs
 var ui_layer: CanvasLayer
+var ui_root: Control
 var enemy_name_label: Label
 var medallion_label: Label
 var enemy_hp_bar: ProgressBar
@@ -172,10 +222,35 @@ var title_panel: PanelContainer
 var title_glow_tween: Tween
 var ghost_tweens: Array[Tween] = []
 
+# v4 systems
+var prog: Progression
+var a11y: Accessibility
+var map_screen: MapScreen
+var shop_screen: ShopScreen
+var hero_screen: HeroScreen
+var levelup_panel: Control
+var result_panel: PanelContainer
+var fade_rect: ColorRect
+var xp_bar: ProgressBar
+var xp_text: Label
+var inv_strip: Control
+var boss_mode := false
+var boss_enraged_visual := false
+var _pre_gold := 0
+var _pre_gems := 0
+var _pre_xp := 0
+var _pre_level := 1
+var _v4_shards: Array = []
+var _v4_aurora: Array = []
+var _v4_stage_env: Dictionary = {}
+var _a11y_btns: Dictionary = {}
+
 func _ready() -> void:
 	rng.randomize()
 	logic = GameLogic.new()
-	save_loaded = logic.load_game()
+	_load_progress_v4()
+	a11y = Accessibility.new()
+	logic.set_critical_chance(prog.effective_crit_chance())
 	_load_settings()
 	_preload_assets()
 	_build_audio()
@@ -186,6 +261,8 @@ func _ready() -> void:
 	hero_node = _spawn_character(ASSET_HERO, HERO_POS, HERO_HEIGHT, true, "hero")
 	hero_inst = hero_node.get_child(0) as Node3D
 	hero_anim = _find_anim_player(hero_node)
+	HeroTiers.apply_tier(hero_node, logic.hero_level())
+	a11y.apply_outlines(hero_node, a11y.high_contrast)
 	_build_particles()
 	_warm_particles()
 	_build_ui()
@@ -249,7 +326,43 @@ func _save_settings() -> void:
 
 
 func _save_progress() -> void:
-	logic.save_game()
+	Progression.save_file(GameLogic.SAVE_PATH, logic.hero, prog.state_dict(), logic.inventory, logic.bosses_defeated, logic.current_area, logic.quests, logic.story_chapter, logic.selected_branch)
+
+
+## v4 load: Progression schema (migrates v3 saves). Falls back to a fresh
+## hero when no save exists. Stages the opening foe like GameLogic.load_game.
+func _load_progress_v4() -> void:
+	var data := Progression.load_file()
+	if data.is_empty():
+		save_loaded = false
+		prog = Progression.new(logic.hero)
+		return
+	save_loaded = true
+	logic.hero = data.get("hero", logic.hero)
+	logic.inventory = data.get("inventory", {})
+	logic.quests = data.get("quests", [])
+	logic.current_area = String(data.get("current_area", AREA_GLADE))
+	logic.bosses_defeated = int(data.get("bosses_defeated", 0))
+	logic.story_chapter = int(data.get("story_chapter", 0))
+	logic.selected_branch = String(data.get("selected_branch", ""))
+	prog = Progression.new(logic.hero)
+	prog.apply_state(data.get("progression", {}))
+	logic.enemy = GameLogic.next_enemy(int(logic.hero["level"]), logic.current_area)
+	logic._reset_battle_fields()
+	logic.set("_battle_prepared", true)
+
+
+## Progression calls the ridge area "peak"; GameLogic uses "ridge".
+func _prog_id(logic_id: String) -> String:
+	return "peak" if logic_id == AREA_RIDGE else logic_id
+
+
+func _logic_id(prog_id: String) -> String:
+	return AREA_RIDGE if prog_id == "peak" else prog_id
+
+
+func _prog_state() -> Dictionary:
+	return {"current_area": _prog_id(logic.current_area), "unlocked_areas": prog.state_dict().get("unlocked_areas", []), "bosses_cleared": prog.state_dict().get("bosses_cleared", {}), "unspent_points": prog.unspent_points, "hero": logic.hero, "progression": prog.state_dict()}
 
 
 func _notification(what: int) -> void:
@@ -455,7 +568,8 @@ func _process(delta: float) -> void:
 		var t := elapsed
 		var shake := Vector3.ZERO
 		if shake_amp > 0.001:
-			shake = Vector3(randf_range(-shake_amp, shake_amp), randf_range(-shake_amp, shake_amp), 0.0)
+			var sa := shake_amp * (a11y.shake_scale() if a11y else 1.0)
+			shake = Vector3(randf_range(-sa, sa), randf_range(-sa, sa), 0.0)
 			shake_amp = move_toward(shake_amp, 0.0, delta * 0.55)
 		camera.position = cam_base_pos + Vector3(sin(t * 0.22) * 0.1, sin(t * 0.33) * 0.045, 0.0) + shake
 		camera.look_at(cam_look, Vector3.UP)
@@ -487,6 +601,18 @@ func _process(delta: float) -> void:
 		var ll := lava_lights[i]
 		if is_instance_valid(ll):
 			ll.light_energy = 1.15 + sin(elapsed * 5.3 + float(i) * 2.1) * 0.22 + sin(elapsed * 11.7 + float(i)) * 0.08
+	# v4 Citadel floating shards bob.
+	for sh in _v4_shards:
+		if is_instance_valid(sh):
+			sh.position.y = float(sh.get_meta("base_y", sh.position.y)) + sin(elapsed * 0.9 + float(sh.get_meta("phase", 0.0))) * 0.14
+			sh.rotation.y += delta * 0.35
+	# v4 Frost aurora pulse.
+	for i in _v4_aurora.size():
+		var band = _v4_aurora[i]
+		if is_instance_valid(band):
+			var bm := band.material_override as StandardMaterial3D
+			if bm:
+				bm.albedo_color.a = 0.16 + 0.1 * (0.5 + 0.5 * sin(elapsed * 0.45 + float(i) * 1.3))
 	# Blob shadows tighten/shrink as characters rise.
 	_update_blob(hero_node, hero_blob)
 	_update_blob(enemy_node, enemy_blob)
@@ -835,21 +961,38 @@ func _build_stage_glade() -> void:
 	motes.position = Vector3(0.0, 1.4, -0.5)
 	stage_root.add_child(motes)
 
-# ---------------------------------------------------------------- areas (v3)
-## Stage variants: "glade", "glade_night" (palette swap), "caves" (Ember Cavern).
+# ---------------------------------------------------------------- areas (v3+v4)
+## Stage variants: logic area ids ("glade", "caves", "frost", "ridge",
+## "citadel") plus "glade_night" (palette swap of the Glade).
 func _logic_area_for_variant(variant: String) -> String:
-	return AREA_CAVES if variant == AREA_CAVES else AREA_GLADE
+	if variant == "glade_night":
+		return AREA_GLADE
+	return variant if AREA_ORDER.has(variant) else AREA_GLADE
 
 
 func _build_stage_for_area(variant: String) -> void:
 	stage_area = variant
 	lava_lights.clear()
+	_v4_shards = []
+	_v4_aurora = []
+	_v4_stage_env = {}
 	if stage_root:
 		for c in stage_root.get_children():
 			c.queue_free()
+	if variant in [AREA_FROST, AREA_RIDGE, AREA_CITADEL]:
+		var stage := AreasV4.build_for_area(variant, rng)
+		if not stage.is_empty():
+			_v4_stage_env = stage
+			stage_root.add_child(stage["root"])
+			for ll in stage.get("lava_lights", []):
+				lava_lights.append(ll)
+			_v4_shards = stage.get("floating_shards", [])
+			_v4_aurora = stage.get("aurora_bands", [])
 	_apply_area_environment(variant)
 	if variant == AREA_CAVES:
 		_build_stage_cavern()
+	elif variant in [AREA_FROST, AREA_RIDGE, AREA_CITADEL]:
+		pass # AreasV4 root already added above
 	else:
 		_build_stage_glade()
 		if variant == "glade_night":
@@ -862,6 +1005,21 @@ func _apply_area_environment(variant: String) -> void:
 		return
 	var env := world_env.environment
 	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial
+	if not _v4_stage_env.is_empty():
+		# v4 areas: environment values come from AreasV4 (key-for-key mirror).
+		sky_mat.sky_top_color = _v4_stage_env.get("sky_top_color", sky_mat.sky_top_color)
+		sky_mat.sky_horizon_color = _v4_stage_env.get("sky_horizon_color", sky_mat.sky_horizon_color)
+		sky_mat.ground_bottom_color = _v4_stage_env.get("ground_bottom_color", sky_mat.ground_bottom_color)
+		sky_mat.ground_horizon_color = _v4_stage_env.get("ground_horizon_color", sky_mat.ground_horizon_color)
+		env.ambient_light_color = _v4_stage_env.get("ambient_color", env.ambient_light_color)
+		env.ambient_light_energy = float(_v4_stage_env.get("ambient_energy", env.ambient_light_energy))
+		env.fog_light_color = _v4_stage_env.get("fog_color", env.fog_light_color)
+		env.fog_density = float(_v4_stage_env.get("fog_density", env.fog_density))
+		sun_light.light_color = _v4_stage_env.get("sun_color", sun_light.light_color)
+		sun_light.light_energy = float(_v4_stage_env.get("sun_energy", sun_light.light_energy))
+		rim_light.light_color = _v4_stage_env.get("rim_color", rim_light.light_color)
+		rim_light.light_energy = float(_v4_stage_env.get("rim_energy", rim_light.light_energy))
+		return
 	match variant:
 		AREA_CAVES:
 			sky_mat.sky_top_color = Color(0.008, 0.006, 0.01)
@@ -1523,6 +1681,55 @@ func _style_character(inst: Node3D, kind: String) -> void:
 			_style_imp(inst)
 		"stone_golem":
 			_style_golem(inst)
+		# ---- v4 roster restyles (palette identity per family) ----
+		"frost_slime":
+			_apply_style(inst, {"*": {"albedo": Color(0.62, 0.92, 1.05)}}, Color(0.55, 0.9, 1.0), 0.42)
+		"frost_wolf":
+			_apply_style(inst, {"*": {"albedo": Color(1.25, 1.32, 1.45)}}, Color(0.6, 0.9, 1.0), 0.4)
+		"ice_golem":
+			_style_golem(inst)
+			_apply_style(inst, {"*": {"albedo": Color(0.72, 0.95, 1.25)}}, Color(0.55, 0.9, 1.0), 0.45)
+		"frost_acolyte":
+			_style_warden(inst)
+			_apply_style(inst, {"*": {"albedo": Color(0.66, 0.86, 1.2)}}, Color(0.55, 0.9, 1.0), 0.45)
+		"ash_hound":
+			_apply_style(inst, {"*": {"albedo": Color(0.78, 0.74, 0.72)}}, Color(1.0, 0.55, 0.25), 0.35)
+		"magma_imp":
+			_style_imp(inst)
+			_apply_style(inst, {"*": {"albedo": Color(1.1, 0.62, 0.42)}}, Color(1.0, 0.45, 0.12), 0.5)
+		"ridge_drake_whelp":
+			_apply_style(inst, {"*": {"albedo": Color(1.08, 0.82, 0.66)}}, Color(1.0, 0.5, 0.2), 0.4)
+		"citadel_sentinel":
+			_apply_style(inst, {"*": {"albedo": Color(0.62, 0.6, 0.78)}}, Color(0.72, 0.5, 1.0), 0.45)
+		"void_acolyte":
+			_style_warden(inst)
+			_apply_style(inst, {"*": {"albedo": Color(0.72, 0.55, 1.05)}}, Color(0.75, 0.45, 1.0), 0.5)
+		"warden_elite":
+			_style_warden(inst)
+			_apply_style(inst, {"*": {"albedo": Color(1.05, 0.92, 0.7)}}, Color(1.0, 0.8, 0.35), 0.5)
+		# ---- v4 bosses ----
+		"boss_frost":
+			_style_golem(inst)
+			_apply_style(inst, {"*": {"albedo": Color(0.7, 0.98, 1.3)}}, Color(0.55, 0.9, 1.0), 0.55)
+			_add_boss_aura(inst, Color(0.45, 0.85, 1.0))
+		"boss_storm":
+			_apply_style(inst, {"*": {"albedo": Color(0.78, 0.88, 1.2)}}, Color(0.65, 0.8, 1.0), 0.55)
+			_add_boss_aura(inst, Color(0.55, 0.75, 1.0))
+		"boss_guardian":
+			_style_warden(inst)
+			_apply_style(inst, {"*": {"albedo": Color(1.08, 0.95, 0.72)}}, Color(1.0, 0.82, 0.35), 0.55)
+			_add_boss_aura(inst, Color(1.0, 0.78, 0.3))
+
+
+## Boss presence: colored aura light at chest height (enrage recolors it red).
+func _add_boss_aura(inst: Node3D, color: Color) -> void:
+	var aura := OmniLight3D.new()
+	aura.name = "BossAura"
+	aura.light_color = color
+	aura.light_energy = 0.9
+	aura.omni_range = 3.2
+	aura.position = Vector3(0.0, 1.6, 0.0)
+	inst.add_child(aura)
 
 
 func _style_goblin_restyle(inst: Node3D) -> void:
@@ -2016,6 +2223,7 @@ func _build_ui() -> void:
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 10)
 	margin.add_child(root)
+	ui_root = root
 
 	var top := HBoxContainer.new()
 	var title := Label.new()
@@ -2153,6 +2361,37 @@ func _build_ui() -> void:
 	hero_hp_text.add_theme_font_size_override("font_size", 32)
 	root.add_child(hero_hp_text)
 
+	# v4: XP bar under hero HP.
+	var xp_spacer := Control.new()
+	xp_spacer.custom_minimum_size = Vector2(0, 8)
+	root.add_child(xp_spacer)
+	xp_bar = ProgressBar.new()
+	xp_bar.custom_minimum_size = Vector2(0, 22)
+	xp_bar.max_value = 100
+	xp_bar.value = 0
+	xp_bar.show_percentage = false
+	var xbg := StyleBoxFlat.new()
+	xbg.bg_color = Color(0.08, 0.08, 0.14, 0.85)
+	xbg.set_corner_radius_all(6)
+	xp_bar.add_theme_stylebox_override("background", xbg)
+	var xfill := StyleBoxFlat.new()
+	xfill.bg_color = Color(0.55, 0.45, 0.95)
+	xfill.set_corner_radius_all(6)
+	xp_bar.add_theme_stylebox_override("fill", xfill)
+	root.add_child(xp_bar)
+	xp_text = Label.new()
+	xp_text.add_theme_font_size_override("font_size", 24)
+	xp_text.add_theme_color_override("font_color", Color(0.75, 0.7, 1.0))
+	root.add_child(xp_text)
+
+	# v4: inventory strip (tap potion/elixir = use).
+	inv_strip = ShopScreen.build_inventory_strip(logic.hero)
+	inv_strip.use_potion_requested.connect(func() -> void:
+		_sfx("click", -6.0)
+		_on_action("potion"))
+	inv_strip.use_elixir_requested.connect(_use_elixir)
+	root.add_child(inv_strip)
+
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 14)
@@ -2198,6 +2437,15 @@ func _build_ui() -> void:
 	next_button.pressed.connect(_on_next)
 	root.add_child(next_button)
 
+	# v4: full-screen fade layer for transitions (topmost, input-transparent).
+	fade_rect = ColorRect.new()
+	fade_rect.color = Color(0, 0, 0, 0)
+	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui_layer.add_child(fade_rect)
+	# v4: accessibility pass over the freshly built UI.
+	a11y.apply_to_control_tree(ui_root)
+
 func _pop_button(b: Button) -> void:
 	b.pivot_offset = b.size * 0.5
 	var tw := create_tween()
@@ -2221,8 +2469,8 @@ func _show_title() -> void:
 	title_panel.anchor_bottom = 0.5
 	title_panel.offset_left = -420
 	title_panel.offset_right = 420
-	title_panel.offset_top = -520
-	title_panel.offset_bottom = 520
+	title_panel.offset_top = -660
+	title_panel.offset_bottom = 660
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 14)
 	var t := Label.new()
@@ -2235,7 +2483,7 @@ func _show_title() -> void:
 	title_glow_tween.tween_property(t, "modulate", Color(1.25, 1.15, 0.85), 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	title_glow_tween.tween_property(t, "modulate", Color(1.0, 0.82, 0.6), 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var s := Label.new()
-	s.text = "Godot 3D prototype v3"
+	s.text = "Godot 3D prototype v4"
 	s.add_theme_font_size_override("font_size", 26)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(s)
@@ -2250,21 +2498,25 @@ func _show_title() -> void:
 	_title_area_label.add_theme_font_size_override("font_size", 30)
 	_title_area_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
 	vb.add_child(_title_area_label)
-	var area_row := HBoxContainer.new()
-	area_row.add_theme_constant_override("separation", 10)
-	for variant in [AREA_GLADE, AREA_CAVES, "glade_night"]:
-		var ab := Button.new()
-		ab.text = _area_display_name(variant)
-		ab.add_theme_font_size_override("font_size", 26)
-		ab.custom_minimum_size = Vector2(0, 76)
-		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var v: String = variant
-		ab.pressed.connect(func() -> void:
-			title_area = v
-			_sfx("click", -5.0)
-			_refresh_title_area_label())
-		area_row.add_child(ab)
-	vb.add_child(area_row)
+	# v4: world map / shop / hero entry points.
+	var nav_row := HBoxContainer.new()
+	nav_row.add_theme_constant_override("separation", 10)
+	for spec in [["World Map", "map"], ["Shop", "shop"], ["Hero", "hero"]]:
+		var nb := Button.new()
+		nb.text = spec[0]
+		nb.add_theme_font_size_override("font_size", 30)
+		nb.custom_minimum_size = Vector2(0, 84)
+		nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var which: String = spec[1]
+		nb.pressed.connect(func() -> void:
+			if which == "map":
+				_show_map()
+			elif which == "shop":
+				_show_shop()
+			else:
+				_show_hero())
+		nav_row.add_child(nb)
+	vb.add_child(nav_row)
 	_refresh_title_area_label()
 	var start_btn := Button.new()
 	start_btn.text = "START BATTLE"
@@ -2286,6 +2538,43 @@ func _show_title() -> void:
 		_sfx("ui_confirm", -4.0)
 		_begin_from_title(title_area))
 	vb.add_child(start_btn)
+	if int(logic.hero.get("total_victories", 0)) >= 3:
+		var boss_btn := Button.new()
+		boss_btn.text = "⚔ CHALLENGE BOSS"
+		boss_btn.add_theme_font_size_override("font_size", 34)
+		boss_btn.custom_minimum_size = Vector2(0, 92)
+		_style_btn(boss_btn, Color(0.55, 0.2, 0.55))
+		boss_btn.pressed.connect(func() -> void:
+			_sfx("ui_confirm", -4.0)
+			_start_boss_battle())
+		vb.add_child(boss_btn)
+	# v4 accessibility toggles.
+	var a11y_row := HBoxContainer.new()
+	a11y_row.add_theme_constant_override("separation", 10)
+	for spec in [["contrast", "Contrast"], ["text", "Text"], ["flash", "Flash"]]:
+		var ab2 := Button.new()
+		ab2.add_theme_font_size_override("font_size", 24)
+		ab2.custom_minimum_size = Vector2(0, 68)
+		ab2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var key2: String = spec[0]
+		_a11y_btns[key2] = ab2
+		ab2.pressed.connect(func() -> void:
+			if key2 == "contrast":
+				a11y.high_contrast = not a11y.high_contrast
+			elif key2 == "text":
+				a11y.text_size = "large" if a11y.text_size == "normal" else "normal"
+			else:
+				a11y.reduce_flash = not a11y.reduce_flash
+			a11y.save_settings()
+			_refresh_a11y_buttons()
+			a11y.apply_to_control_tree(ui_root)
+			a11y.apply_outlines(hero_node, a11y.high_contrast)
+			if enemy_node and is_instance_valid(enemy_node):
+				a11y.apply_outlines(enemy_node, a11y.high_contrast)
+			_sfx("click", -5.0))
+		a11y_row.add_child(ab2)
+	vb.add_child(a11y_row)
+	_refresh_a11y_buttons()
 	# Volume sliders (Music / SFX buses).
 	for spec in [["Music volume", "music"], ["SFX volume", "sfx"]]:
 		var row := HBoxContainer.new()
@@ -2336,14 +2625,19 @@ func _show_title() -> void:
 			return
 		GameLogic.reset_save()
 		logic.new_game()
+		prog = Progression.new(logic.hero)
+		logic.set_critical_chance(prog.effective_crit_chance())
 		save_loaded = false
+		title_area = AREA_GLADE
+		_build_stage_for_area(AREA_GLADE)
+		_refresh_title_area_label()
 		reset_armed = false
 		reset_btn.text = "Save reset — fresh start"
 		_refresh_title_save_label()
 		_sfx("ui_back", -4.0))
 	vb.add_child(reset_btn)
 	var ver := Label.new()
-	ver.text = "Prototype v3 — Godot 3D (sound + cavern + save)"
+	ver.text = "Prototype v4 — 5 areas · bosses · map · shop"
 	ver.add_theme_font_size_override("font_size", 22)
 	ver.add_theme_color_override("font_color", Color(0.75, 0.78, 0.8))
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2357,12 +2651,22 @@ func _show_title() -> void:
 	title_panel.add_theme_stylebox_override("panel", psb)
 	title_panel.add_child(vb)
 	ui_layer.add_child(title_panel)
+	a11y.apply_to_control_tree(title_panel)
 	_set_buttons_enabled(false)
 
 
 func _refresh_title_area_label() -> void:
 	if _title_area_label:
 		_title_area_label.text = "Area: " + _area_display_name(title_area)
+
+
+func _refresh_a11y_buttons() -> void:
+	if _a11y_btns.has("contrast"):
+		(_a11y_btns["contrast"] as Button).text = "Contrast: %s" % ("High" if a11y.high_contrast else "Normal")
+	if _a11y_btns.has("text"):
+		(_a11y_btns["text"] as Button).text = "Text: %s" % ("Large" if a11y.text_size == "large" else "Normal")
+	if _a11y_btns.has("flash"):
+		(_a11y_btns["flash"] as Button).text = "Flash: %s" % ("Reduced" if a11y.reduce_flash else "Full")
 
 
 func _refresh_title_save_label() -> void:
@@ -2406,7 +2710,9 @@ func _set_buttons_enabled(on: bool) -> void:
 		_update_cooldown_ui("potion", 0 if logic.can_use_potion() else 1, 1, logic.can_use_potion())
 
 # ---------------------------------------------------------------- battle flow
-func _new_battle() -> void:
+func _new_battle(boss: bool = false) -> void:
+	boss_mode = boss
+	boss_enraged_visual = false
 	_kill_idles()
 	warden_rune = null
 	warden_orb = null
@@ -2427,7 +2733,9 @@ func _new_battle() -> void:
 	hero_node.position = hero_home
 	hero_node.rotation = Vector3.ZERO
 	hero_node.scale = Vector3.ONE
-	logic.start_battle()
+	if not boss:
+		logic.start_battle()
+	prog.apply_battle_buffs()
 	battle_started = true
 	if ui_layer:
 		ui_layer.visible = true
@@ -2444,27 +2752,80 @@ func _new_battle() -> void:
 	enemy_node = _spawn_character(path, ENEMY_POS + Vector3(3.2, 0, 0), h, false, eid)
 	enemy_inst = enemy_node.get_child(0) as Node3D
 	enemy_anim = _find_anim_player(enemy_node)
+	a11y.apply_outlines(enemy_node, a11y.high_contrast)
 	_start_idle(hero_node, hero_anim, true)
 	_start_idle(enemy_node, enemy_anim, false)
-	if eid == "moss_slime":
+	if eid in ["moss_slime", "frost_slime"]:
 		_start_slime_squash()
 	_play_music("music_cavern" if stage_area == AREA_CAVES else "music_battle", -13.0)
 	_sfx(_enemy_attack_sfx(eid), -10.0, 0.75)
 	banner_label.text = ""
 	next_button.visible = false
+	if result_panel:
+		result_panel.visible = false
 	_refresh_ui(true)
 	_set_buttons_enabled(false)
-	# Enemy intro: hop/slide in + name banner.
-	_show_turn("%s  Lv %d" % [ename, _enemy_level()])
-	var tw := create_tween()
-	tw.tween_property(enemy_node, "position:x", ENEMY_POS.x, 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(enemy_node, "position:y", 0.55, 0.27).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(enemy_node, "position:y", 0.0, 0.28).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-	await tw.finished
-	_burst_at(dust_particles, ENEMY_POS + Vector3(0, 0.12, 0))
-	shake_amp = 0.03
+	if boss:
+		await _boss_intro(ename)
+	else:
+		# Enemy intro: hop/slide in + name banner.
+		_show_turn("%s  Lv %d" % [ename, _enemy_level()])
+		var tw := create_tween()
+		tw.tween_property(enemy_node, "position:x", ENEMY_POS.x, 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(enemy_node, "position:y", 0.55, 0.27).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(enemy_node, "position:y", 0.0, 0.28).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		await tw.finished
+		_burst_at(dust_particles, ENEMY_POS + Vector3(0, 0.12, 0))
+		shake_amp = 0.03 * a11y.shake_scale()
 	_show_turn("Your turn")
 	_set_buttons_enabled(true)
+
+
+## Boss intro: camera sweep from close-up, boss banner, ground shake.
+func _boss_intro(ename: String) -> void:
+	_sfx("explosion", -6.0, 0.6)
+	banner_label.text = "⚔ BOSS ⚔"
+	_show_turn("%s  Lv %d" % [ename, _enemy_level()])
+	var home_cam := cam_base_pos
+	cam_base_pos = Vector3(2.6, 1.5, 4.6)
+	cam_look = Vector3(1.2, 1.6, 0.0)
+	enemy_node.position = ENEMY_POS + Vector3(0, 1.4, 0)
+	var tw := create_tween()
+	tw.tween_property(enemy_node, "position:y", 0.0, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await tw.finished
+	_burst_at(dust_particles, ENEMY_POS + Vector3(0, 0.15, 0))
+	_burst_at(burst_particles, ENEMY_POS + Vector3(0, 1.2, 0))
+	shake_amp = 0.09 * a11y.shake_scale()
+	_sfx("golem_slam", -4.0, 0.8)
+	var tw2 := create_tween()
+	tw2.tween_property(self, "cam_base_pos", home_cam, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	tw2.parallel().tween_property(self, "cam_look", Vector3(0.0, 0.92, 0.0), 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	await tw2.finished
+	banner_label.text = ""
+
+
+## Challenge the current area's boss (victory panel / map / capture hook).
+func _start_boss_battle() -> void:
+	if busy:
+		return
+	if not logic.battle_over():
+		if battle_started:
+			_show_turn("Finish this battle first!")
+			return
+		logic.set("_battle_over", true) # title state: no battle begun yet
+	var events: Array = logic.challenge_boss()
+	for ev in events:
+		if String(ev.get("kind", "")) == "rejected" or String(ev.get("type", "")) == "rejected":
+			_show_turn(String(ev.get("message", "Boss unavailable.")))
+			_sfx("ui_back", -5.0)
+			return
+	if title_panel and is_instance_valid(title_panel):
+		title_panel.queue_free()
+		title_panel = null
+	if title_glow_tween:
+		title_glow_tween.kill()
+	_hide_screens()
+	_new_battle(true)
 
 func _enemy_level() -> int:
 	if logic.enemy.has("level"):
@@ -2479,9 +2840,18 @@ func _refresh_ui(reset_ghost: bool = false) -> void:
 		enemy_hp_ghost.value = logic.enemy_hp()
 		hero_hp_ghost.value = logic.hero_hp()
 	_set_hp(enemy_hp_bar, enemy_hp_ghost, logic.enemy_hp(), logic.enemy_max_hp())
-	enemy_hp_text.text = "Enemy HP  %d / %d" % [logic.enemy_hp(), logic.enemy_max_hp()]
+	if boss_mode:
+		enemy_hp_text.text = "BOSS HP  %d / %d%s" % [logic.enemy_hp(), logic.enemy_max_hp(), "   · PHASE 2" if logic.is_boss_enraged() else ""]
+	else:
+		enemy_hp_text.text = "Enemy HP  %d / %d" % [logic.enemy_hp(), logic.enemy_max_hp()]
 	_set_hp(hero_hp_bar, hero_hp_ghost, logic.hero_hp(), logic.hero_max_hp())
-	hero_hp_text.text = "Ash the Wanderer  Lv %d   HP %d / %d   Potions %d" % [logic.hero_level(), logic.hero_hp(), logic.hero_max_hp(), logic.hero_potions()]
+	hero_hp_text.text = "Ash the Wanderer  Lv %d   HP %d / %d   Potions %d   Elixirs %d" % [logic.hero_level(), logic.hero_hp(), logic.hero_max_hp(), logic.hero_potions(), int(logic.hero.get("elixirs", 0))]
+	if xp_bar:
+		var xp := prog.xp_progress(logic.hero)
+		xp_bar.value = float(xp.get("fraction", 0.0)) * 100.0
+		xp_text.text = "XP %d / %d" % [int(xp.get("xp", 0)), int(xp.get("xp_to_next", 40))]
+	if inv_strip and inv_strip.has_method("refresh_counts"):
+		inv_strip.refresh_counts(logic.hero)
 	gold_label.text = "● Gold %d    ◆ Gems %d" % [logic.hero_gold(), logic.hero_gems()]
 	var lines := logic.battle_log()
 	var tail: Array = lines.slice(maxi(0, lines.size() - 3))
@@ -2522,7 +2892,13 @@ func _cd_suffix(cd: int) -> String:
 func _area_display_name(variant: String) -> String:
 	match variant:
 		AREA_CAVES:
-			return "Ember Cavern"
+			return "Whispering Caves"
+		AREA_FROST:
+			return "Frost Hollow"
+		AREA_RIDGE:
+			return "Ember Peak"
+		AREA_CITADEL:
+			return "Obsidian Citadel"
 		"glade_night":
 			return "Night Glade"
 	return "Ashen Glade"
@@ -2537,34 +2913,296 @@ func _refresh_top_bar() -> void:
 		_sound_button.text = "Sound OFF" if muted else "Sound ON"
 
 
-## Cycle Glade -> Ember Cavern -> Night Glade; stages a fresh foe there.
+## v4: the top-bar Area button opens the world map.
 func _cycle_area(btn: Button) -> void:
 	if busy:
 		return
-	var order := [AREA_GLADE, AREA_CAVES, "glade_night"]
-	var idx := order.find(stage_area)
-	var nxt: String = order[(idx + 1) % order.size()]
-	_enter_area_variant(nxt)
+	_show_map()
 
 
 func _enter_area_variant(variant: String) -> void:
-	_build_stage_for_area(variant)
-	logic.stage_area_battle(_logic_area_for_variant(variant))
+	var logic_area := _logic_area_for_variant(variant)
+	if variant != "glade_night" and not prog.is_unlocked(_prog_id(logic_area)):
+		_show_turn("%s is locked — defeat the previous boss!" % _area_display_name(variant))
+		_sfx("ui_back", -5.0)
+		return
+	_fade_to(func() -> void:
+		_build_stage_for_area(variant)
+		logic.stage_area_battle(logic_area)
+		_save_progress()
+		_refresh_top_bar()
+		_new_battle())
+
+
+## Fade to black, run action, fade back (v4 transitions).
+func _fade_to(action: Callable) -> void:
+	if fade_rect == null:
+		action.call()
+		return
+	var tw := create_tween()
+	tw.tween_property(fade_rect, "color:a", 1.0, 0.18)
+	tw.tween_callback(action)
+	tw.tween_property(fade_rect, "color:a", 0.0, 0.22)
+
+
+## Elixir from the inventory strip (does not consume the turn — v4 prototype).
+func _use_elixir() -> void:
+	if busy or not battle_started or logic.battle_over():
+		return
+	var r := prog.use_elixir()
+	if not bool(r.get("ok", false)):
+		_show_turn(String(r.get("message", "No elixir.")))
+		_sfx("ui_back", -5.0)
+		return
+	_sfx("potion", -3.0)
+	_sfx("heal", -5.0)
+	_burst_at(heal_particles, hero_home + Vector3(0, 1.2, 0))
+	_float_text("+%d" % int(r.get("healed", 0)), hero_home + Vector3(0, 2.2, 0), Color(0.5, 1.0, 0.6))
+	_refresh_ui()
 	_save_progress()
-	_refresh_top_bar()
-	_new_battle()
 
 
 func _on_next() -> void:
 	_sfx("ui_confirm", -5.0)
+	if result_panel:
+		result_panel.visible = false
 	logic.start_next()
 	_new_battle()
+
+
+# ---------------------------------------------------------------- v4 screens
+func _hide_screens() -> void:
+	for s in [map_screen, shop_screen, hero_screen]:
+		if s and is_instance_valid(s):
+			s.visible = false
+	if levelup_panel and is_instance_valid(levelup_panel):
+		levelup_panel.visible = false
+
+
+func _show_map() -> void:
+	if map_screen == null:
+		map_screen = MapScreen.new()
+		map_screen.build(_prog_state())
+		map_screen.area_chosen.connect(func(area_id: String) -> void:
+			_sfx("ui_confirm", -5.0)
+			map_screen.visible = false
+			_enter_area_variant(_logic_id(area_id)))
+		map_screen.closed.connect(func() -> void:
+			map_screen.visible = false
+			_sfx("ui_back", -5.0))
+		map_screen.allocate_requested.connect(_on_allocate)
+		map_screen.levelup_closed.connect(func() -> void:
+			if levelup_panel:
+				levelup_panel.visible = false
+			_sfx("ui_back", -5.0))
+		ui_layer.add_child(map_screen)
+		a11y.apply_to_control_tree(map_screen)
+	else:
+		map_screen.refresh(_prog_state())
+	map_screen.visible = true
+	BattleFx.fade_transition(map_screen, true)
+	_sfx("click", -5.0)
+
+
+func _show_shop() -> void:
+	if shop_screen == null:
+		shop_screen = ShopScreen.new()
+		shop_screen.build(_prog_state())
+		shop_screen.buy_requested.connect(func(item: String) -> void:
+			var r := prog.buy(item)
+			shop_screen.notify_purchase_result(item, r, _prog_state())
+			if bool(r.get("ok", false)):
+				_sfx("coin", -4.0)
+				logic.set_critical_chance(prog.effective_crit_chance())
+				_save_progress()
+				_refresh_ui()
+			else:
+				_sfx("ui_back", -5.0))
+		shop_screen.sell_requested.connect(func(item: String) -> void:
+			var r := prog.sell(item)
+			shop_screen.notify_purchase_result(item, r, _prog_state())
+			if bool(r.get("ok", false)):
+				_sfx("coin", -4.0)
+				_save_progress()
+				_refresh_ui()
+			else:
+				_sfx("ui_back", -5.0))
+		shop_screen.closed.connect(func() -> void:
+			shop_screen.visible = false
+			_sfx("ui_back", -5.0))
+		ui_layer.add_child(shop_screen)
+		a11y.apply_to_control_tree(shop_screen)
+	else:
+		shop_screen.refresh(_prog_state())
+	shop_screen.visible = true
+	BattleFx.fade_transition(shop_screen, true)
+	_sfx("click", -5.0)
+
+
+func _show_hero() -> void:
+	if hero_screen == null:
+		hero_screen = HeroScreen.new()
+		hero_screen.build(_prog_state())
+		hero_screen.closed.connect(func() -> void:
+			hero_screen.visible = false
+			_sfx("ui_back", -5.0))
+		ui_layer.add_child(hero_screen)
+		a11y.apply_to_control_tree(hero_screen)
+	else:
+		hero_screen.refresh(_prog_state())
+	hero_screen.visible = true
+	BattleFx.fade_transition(hero_screen, true)
+	_sfx("click", -5.0)
+
+
+func _on_allocate(stat: String) -> void:
+	var r := prog.allocate(stat)
+	if bool(r.get("ok", false)):
+		_sfx("levelup", -5.0)
+		if stat == "crit":
+			logic.set_critical_chance(prog.effective_crit_chance())
+		_save_progress()
+		_refresh_ui()
+	else:
+		_sfx("ui_back", -5.0)
+	if map_screen and levelup_panel:
+		map_screen.refresh_levelup(prog.unspent_points, logic.hero, prog.state_dict())
+	if prog.unspent_points <= 0 and levelup_panel:
+		levelup_panel.visible = false
+
+
+func _show_levelup_panel() -> void:
+	if prog.unspent_points <= 0:
+		return
+	if map_screen == null:
+		_show_map()
+		map_screen.visible = false
+	if levelup_panel == null or not is_instance_valid(levelup_panel):
+		levelup_panel = map_screen.build_levelup_panel(prog.unspent_points, logic.hero, prog.state_dict())
+		levelup_panel.anchor_left = 0.5
+		levelup_panel.anchor_right = 0.5
+		levelup_panel.anchor_top = 0.5
+		levelup_panel.anchor_bottom = 0.5
+		levelup_panel.offset_left = -430
+		levelup_panel.offset_right = 430
+		levelup_panel.offset_top = -460
+		levelup_panel.offset_bottom = 460
+		ui_layer.add_child(levelup_panel)
+		a11y.apply_to_control_tree(levelup_panel)
+	else:
+		map_screen.refresh_levelup(prog.unspent_points, logic.hero, prog.state_dict())
+	levelup_panel.visible = true
+	BattleFx.fade_transition(levelup_panel, true)
+
+
+## Victory tally / defeat retry panel (v4).
+func _show_result_panel(boss_result: Dictionary = {}) -> void:
+	if result_panel == null:
+		result_panel = PanelContainer.new()
+		result_panel.anchor_left = 0.5
+		result_panel.anchor_right = 0.5
+		result_panel.anchor_top = 0.5
+		result_panel.anchor_bottom = 0.5
+		result_panel.offset_left = -400
+		result_panel.offset_right = 400
+		result_panel.offset_top = -430
+		result_panel.offset_bottom = 430
+		var psb := StyleBoxFlat.new()
+		psb.bg_color = Color(0.05, 0.08, 0.1, 0.96)
+		psb.border_color = Color(1.0, 0.75, 0.3)
+		psb.set_border_width_all(3)
+		psb.set_corner_radius_all(20)
+		psb.shadow_size = 10
+		psb.shadow_color = Color(0, 0, 0, 0.55)
+		result_panel.add_theme_stylebox_override("panel", psb)
+		ui_layer.add_child(result_panel)
+	for c in result_panel.get_children():
+		c.queue_free()
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 16)
+	result_panel.add_child(vb)
+	var title := Label.new()
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 60)
+	if logic.victory():
+		title.text = "VICTORY!"
+		title.add_theme_color_override("font_color", Color(1.0, 0.8, 0.25))
+	else:
+		title.text = "DEFEATED"
+		title.add_theme_color_override("font_color", Color(0.95, 0.4, 0.35))
+	vb.add_child(title)
+	if logic.victory():
+		var gold_gain := logic.hero_gold() - _pre_gold
+		var gem_gain := logic.hero_gems() - _pre_gems
+		var gold_lab := Label.new()
+		gold_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		gold_lab.add_theme_font_size_override("font_size", 40)
+		gold_lab.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+		vb.add_child(gold_lab)
+		BattleFx.count_up_label(gold_lab, _pre_gold, logic.hero_gold(), 0.8, "● Gold ")
+		var gain_lab := Label.new()
+		gain_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		gain_lab.add_theme_font_size_override("font_size", 32)
+		gain_lab.text = "+%d gold   +%d gems%s" % [gold_gain, gem_gain, "   LEVEL UP!" if logic.hero_level() > _pre_level else ""]
+		vb.add_child(gain_lab)
+		if bool(boss_result.get("first_clear", false)):
+			var charm_lab := Label.new()
+			charm_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			charm_lab.add_theme_font_size_override("font_size", 34)
+			charm_lab.add_theme_color_override("font_color", Color(0.6, 1.0, 0.75))
+			charm_lab.text = "★ First clear! %s ★\n%s" % [String(boss_result.get("charm_name", "")), String(boss_result.get("message", ""))]
+			charm_lab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			vb.add_child(charm_lab)
+			_sfx("levelup", -3.0)
+		elif boss_mode and String(boss_result.get("message", "")) != "":
+			var msg_lab := Label.new()
+			msg_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			msg_lab.add_theme_font_size_override("font_size", 28)
+			msg_lab.text = String(boss_result.get("message", ""))
+			msg_lab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			vb.add_child(msg_lab)
+	else:
+		var sub := Label.new()
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub.add_theme_font_size_override("font_size", 30)
+		sub.text = "The embers dim… rest and try again."
+		vb.add_child(sub)
+	var mk_btn := func(text: String, color: Color, fn: Callable) -> Button:
+		var b := Button.new()
+		b.text = text
+		_style_btn(b, color)
+		b.pressed.connect(fn)
+		vb.add_child(b)
+		return b
+	if logic.victory():
+		mk_btn.call("Next Foe", Color(0.85, 0.45, 0.08), _on_next)
+		if int(logic.hero.get("total_victories", 0)) >= 3:
+			mk_btn.call("⚔ Challenge Boss", Color(0.55, 0.2, 0.55), func() -> void:
+				_sfx("ui_confirm", -4.0)
+				_start_boss_battle())
+	else:
+		mk_btn.call("Rest and Retry", Color(0.85, 0.45, 0.08), _on_next)
+	mk_btn.call("World Map", Color(0.3, 0.45, 0.75), func() -> void:
+		result_panel.visible = false
+		_show_map())
+	mk_btn.call("Shop", Color(0.35, 0.6, 0.45), func() -> void:
+		_show_shop())
+	if prog.unspent_points > 0:
+		mk_btn.call("Level Up! (%d pts)" % prog.unspent_points, Color(0.75, 0.6, 0.15), func() -> void:
+			_show_levelup_panel())
+	result_panel.visible = true
+	BattleFx.fade_transition(result_panel, true)
+	a11y.apply_to_control_tree(result_panel)
 
 func _on_action(key: String) -> void:
 	if busy:
 		return
 	busy = true
 	_set_buttons_enabled(false)
+	_pre_gold = logic.hero_gold()
+	_pre_gems = logic.hero_gems()
+	_pre_xp = int(logic.hero.get("xp", 0))
+	_pre_level = logic.hero_level()
 	var events: Array = logic.act(key)
 	var saw_enemy := false
 	for ev in events:
@@ -2575,9 +3213,13 @@ func _on_action(key: String) -> void:
 		await _play_event(ev)
 		_refresh_ui()
 	if logic.battle_over():
+		prog.clear_battle_buffs()
+		var boss_result: Dictionary = {}
+		if logic.victory() and boss_mode:
+			boss_result = prog.on_boss_victory(_prog_id(logic.current_area))
+			logic.set_critical_chance(prog.effective_crit_chance())
 		_save_progress()
-		next_button.text = "Next foe" if logic.victory() else "Rest and retry"
-		next_button.visible = true
+		_show_result_panel(boss_result)
 	else:
 		_show_turn("Your turn")
 		_set_buttons_enabled(true)
@@ -2617,7 +3259,17 @@ func _play_event(ev: Dictionary) -> void:
 			await get_tree().create_timer(0.5).timeout
 		"enemy_died":
 			_sfx(_enemy_death_sfx(logic.current_enemy_id()), -3.0)
-			await _anim_death(enemy_node, enemy_anim, logic.current_enemy_id())
+			if boss_mode:
+				# Boss death cinematic: slow-mo + double burst.
+				Engine.time_scale = 0.35
+				_burst_at(burst_particles, enemy_home + Vector3(0, 1.6, 0))
+				_burst_at(confetti_particles, enemy_home + Vector3(0, 2.2, 0))
+				await _anim_death(enemy_node, enemy_anim, logic.current_enemy_id())
+				await get_tree().create_timer(0.7, true, false, true).timeout
+				Engine.time_scale = speed_mult
+				shake_amp = 0.06 * a11y.shake_scale()
+			else:
+				await _anim_death(enemy_node, enemy_anim, logic.current_enemy_id())
 			_duck_music_for_jingle()
 			_sfx("victory", -2.0)
 			_sfx("coin", -6.0)
@@ -2628,49 +3280,71 @@ func _play_event(ev: Dictionary) -> void:
 			var tw := create_tween()
 			tw.tween_property(hero_node, "position:y", 0.4, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 			tw.tween_property(hero_node, "position:y", 0.0, 0.3).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		"boss_enrage":
+			boss_enraged_visual = true
+			banner_label.text = "ENRAGED!"
+			_sfx("explosion", -4.0, 0.55)
+			_sfx("warden_zap", -5.0, 0.6)
+			_float_text("ATK UP!", enemy_home + Vector3(0, 2.8, 0), Color(1.0, 0.3, 0.2), true)
+			_flash(enemy_node, Color(1.0, 0.25, 0.15))
+			shake_amp = 0.07 * a11y.shake_scale()
+			var aura := enemy_inst.get_node_or_null("BossAura") as OmniLight3D if enemy_inst else null
+			if aura:
+				aura.light_color = Color(1.0, 0.2, 0.1)
+				aura.light_energy = 1.6
+			var rtw := create_tween()
+			rtw.tween_property(rim_light, "light_color", Color(1.0, 0.25, 0.12), 0.25)
+			await get_tree().create_timer(0.8).timeout
+			banner_label.text = ""
 		"hero_died":
 			_sfx("defeat", -3.0)
 			await _anim_death(hero_node, hero_anim, "hero")
 			banner_label.text = "DEFEATED"
 		"level_up":
+			prog.grant_levelup_points()
 			_sfx("levelup", -3.0)
 			_float_text("LEVEL UP!", hero_home + Vector3(0, 2.6, 0), Color(1.0, 0.85, 0.3), true)
 			_burst_at(heal_particles, hero_home + Vector3(0, 1.4, 0))
+			HeroTiers.apply_tier(hero_node, logic.hero_level())
 			await get_tree().create_timer(0.7).timeout
 		_:
 			await get_tree().create_timer(0.25).timeout
 
 func _enemy_attack_sfx(eid: String) -> String:
 	match eid:
-		"moss_slime":
+		"moss_slime", "frost_slime":
 			return "slime_splat"
 		"cave_goblin":
 			return "goblin_stab"
-		"ember_wolf":
+		"ember_wolf", "frost_wolf", "ash_hound":
 			return "wolf_bite"
-		"obsidian_warden":
+		"obsidian_warden", "frost_acolyte", "void_acolyte", "warden_elite", "boss_guardian":
 			return "warden_zap"
-		"ember_imp":
+		"ember_imp", "magma_imp":
 			return "imp_cackle"
-		"stone_golem":
+		"stone_golem", "ice_golem", "citadel_sentinel", "boss_frost":
 			return "golem_slam"
+		"ridge_drake_whelp", "boss_storm":
+			return "fireburst"
 	return "hit"
 
 
 func _enemy_death_sfx(eid: String) -> String:
 	match eid:
-		"moss_slime":
+		"moss_slime", "frost_slime":
 			return "slime_death"
 		"cave_goblin":
 			return "goblin_death"
-		"ember_wolf":
+		"ember_wolf", "frost_wolf", "ash_hound":
 			return "wolf_death"
-		"obsidian_warden":
+		"obsidian_warden", "frost_acolyte", "void_acolyte", "warden_elite", "boss_guardian":
 			return "warden_death"
-		"ember_imp":
+		"ember_imp", "magma_imp":
 			return "imp_death"
-		"stone_golem":
+		"stone_golem", "ice_golem", "citadel_sentinel", "boss_frost":
 			return "golem_death"
+		"ridge_drake_whelp", "boss_storm":
+			return "explosion"
 	return "enemy_death"
 
 
@@ -2691,7 +3365,9 @@ func _update_combo_label() -> void:
 func _flash_hit_vignette() -> void:
 	if hit_flash == null:
 		return
-	hit_flash.color.a = 0.32
+	if a11y and not a11y.flash_enabled():
+		return
+	hit_flash.color.a = 0.32 * (a11y.flash_alpha_scale() if a11y else 1.0)
 	var tw := create_tween()
 	tw.tween_property(hit_flash, "color:a", 0.0, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
@@ -2856,13 +3532,13 @@ func _anim_defend() -> void:
 func _anim_death(node: Node3D, ap: AnimationPlayer, kind: String) -> void:
 	_kill_idles()
 	match kind:
-		"moss_slime":
+		"moss_slime", "frost_slime":
 			# Melt: squash flat and fade.
 			_play_anim(ap, ["death"])
 			var tw := create_tween()
 			tw.tween_property(node, "scale", Vector3(1.35, 0.12, 1.35), 0.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 			await tw.finished
-		"obsidian_warden":
+		"obsidian_warden", "frost_acolyte", "void_acolyte", "warden_elite", "boss_guardian":
 			# Construct shatter: flash, sink, dissolve into particles.
 			_play_anim(ap, ["death"])
 			_flash(node, Color(0.3, 0.9, 1.0))
@@ -2871,13 +3547,13 @@ func _anim_death(node: Node3D, ap: AnimationPlayer, kind: String) -> void:
 			tw.tween_property(node, "position:y", -0.9, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 			tw.parallel().tween_property(node, "rotation:x", deg_to_rad(-24.0), 0.8)
 			await tw.finished
-		"ember_wolf":
+		"ember_wolf", "frost_wolf", "ash_hound":
 			_play_anim(ap, ["death"])
 			var tw := create_tween()
 			tw.tween_property(node, "rotation:z", deg_to_rad(84.0), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 			tw.parallel().tween_property(node, "position:y", 0.18, 0.55)
 			await tw.finished
-		"ember_imp":
+		"ember_imp", "magma_imp", "ridge_drake_whelp", "boss_storm":
 			# Poof: spin, shrink into ember burst.
 			_play_anim(ap, ["death"])
 			_burst_at(burst_particles, node.position + Vector3(0, 0.8, 0))
@@ -2886,7 +3562,7 @@ func _anim_death(node: Node3D, ap: AnimationPlayer, kind: String) -> void:
 			tw.parallel().tween_property(node, "scale", Vector3.ONE * 0.05, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 			tw.parallel().tween_property(node, "position:y", 0.5, 0.5)
 			await tw.finished
-		"stone_golem":
+		"stone_golem", "ice_golem", "citadel_sentinel", "boss_frost":
 			# Crumble: shake, sink into the ground with dust.
 			_play_anim(ap, ["death"])
 			shake_amp = 0.08
