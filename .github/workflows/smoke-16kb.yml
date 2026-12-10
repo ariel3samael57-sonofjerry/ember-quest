@@ -27,6 +27,34 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build debug APK
         run: ./gradlew assembleDebug
+      - name: Write smoke script
+        run: |
+          cat > smoke.sh <<'EOS'
+          #!/usr/bin/env bash
+          set -e
+          OUT="$GITHUB_WORKSPACE/smoke-out"
+          mkdir -p "$OUT"
+          echo "== device page size ==" | tee "$OUT/summary.txt"
+          adb shell getconf PAGESIZE | tee -a "$OUT/summary.txt"
+          adb shell getprop ro.product.cpu.abilist | tee -a "$OUT/summary.txt"
+          APK=$(find "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" -name "*.apk" | head -1)
+          echo "APK: $APK" | tee -a "$OUT/summary.txt"
+          adb install -r "$APK" | tee -a "$OUT/summary.txt"
+          adb logcat -c
+          adb shell am start -n com.emberquest.game.debug/com.emberquest.game.MainActivity | tee -a "$OUT/summary.txt"
+          sleep 45
+          echo "== process check ==" | tee -a "$OUT/summary.txt"
+          adb shell pidof com.emberquest.game.debug | tee -a "$OUT/summary.txt" || echo "PROCESS NOT RUNNING" | tee -a "$OUT/summary.txt"
+          adb shell dumpsys activity activities | grep -m1 -A2 "topResumedActivity" | tee -a "$OUT/summary.txt" || true
+          adb exec-out screencap -p > "$OUT/screenshot.png"
+          adb logcat -d > "$OUT/logcat.txt"
+          echo "== fatal / 16KB scan ==" | tee -a "$OUT/summary.txt"
+          grep -iE "FATAL EXCEPTION|16 ?KB|page size|ELF alignment|UnsatisfiedLinkError|dlopen failed" "$OUT/logcat.txt" | head -40 | tee -a "$OUT/summary.txt" || echo "no fatal/16KB findings in logcat" | tee -a "$OUT/summary.txt"
+          if grep -q "FATAL EXCEPTION" "$OUT/logcat.txt"; then echo "SMOKE RESULT: FAIL (fatal exception)" | tee -a "$OUT/summary.txt"; exit 1; fi
+          if ! adb shell pidof com.emberquest.game.debug >/dev/null; then echo "SMOKE RESULT: FAIL (process died)" | tee -a "$OUT/summary.txt"; exit 1; fi
+          echo "SMOKE RESULT: PASS" | tee -a "$OUT/summary.txt"
+          EOS
+          chmod +x smoke.sh
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -41,29 +69,7 @@ jobs:
           profile: pixel_6
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            set -e
-            mkdir -p smoke-out
-            echo "== device page size ==" | tee smoke-out/summary.txt
-            adb shell getconf PAGESIZE | tee -a smoke-out/summary.txt
-            adb shell getprop ro.product.cpu.abilist | tee -a smoke-out/summary.txt
-            APK=$(find "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" -name "*.apk" | head -1)
-            ls -la "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" | tee -a smoke-out/summary.txt
-            echo "APK: $APK" | tee -a smoke-out/summary.txt
-            adb install -r "$APK" | tee -a smoke-out/summary.txt
-            adb logcat -c
-            adb shell am start -n com.emberquest.game.debug/com.emberquest.game.MainActivity | tee -a smoke-out/summary.txt
-            sleep 45
-            echo "== process check ==" | tee -a smoke-out/summary.txt
-            adb shell pidof com.emberquest.game.debug | tee -a smoke-out/summary.txt || echo "PROCESS NOT RUNNING" | tee -a smoke-out/summary.txt
-            adb shell dumpsys activity activities | grep -m1 -A2 "topResumedActivity" | tee -a smoke-out/summary.txt || true
-            adb exec-out screencap -p > smoke-out/screenshot.png
-            adb logcat -d > smoke-out/logcat.txt
-            echo "== fatal / 16KB scan ==" | tee -a smoke-out/summary.txt
-            grep -iE "FATAL EXCEPTION|16 ?KB|page size|ELF alignment|UnsatisfiedLinkError|dlopen failed" smoke-out/logcat.txt | head -40 | tee -a smoke-out/summary.txt || echo "no fatal/16KB findings in logcat" | tee -a smoke-out/summary.txt
-            if grep -q "FATAL EXCEPTION" smoke-out/logcat.txt; then echo "SMOKE RESULT: FAIL (fatal exception)" | tee -a smoke-out/summary.txt; exit 1; fi
-            if ! adb shell pidof com.emberquest.game.debug >/dev/null; then echo "SMOKE RESULT: FAIL (process died)" | tee -a smoke-out/summary.txt; exit 1; fi
-            echo "SMOKE RESULT: PASS" | tee -a smoke-out/summary.txt
+          script: bash "$GITHUB_WORKSPACE/smoke.sh"
       - name: Upload smoke evidence
         if: always()
         uses: actions/upload-artifact@v4
