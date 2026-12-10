@@ -42,7 +42,10 @@ jobs:
           adb install -r "$APK" | tee -a "$OUT/summary.txt"
           adb logcat -c
           adb shell am start -n com.emberquest.game.debug/com.emberquest.game.MainActivity | tee -a "$OUT/summary.txt"
-          sleep 45
+          sleep 15
+          adb exec-out screencap -p > "$OUT/screenshot-15s.png"
+          adb shell pidof com.emberquest.game.debug | tee -a "$OUT/summary.txt" || echo "DEAD AT 15S" | tee -a "$OUT/summary.txt"
+          sleep 20
           echo "== process check ==" | tee -a "$OUT/summary.txt"
           adb shell pidof com.emberquest.game.debug | tee -a "$OUT/summary.txt" || echo "PROCESS NOT RUNNING" | tee -a "$OUT/summary.txt"
           adb shell dumpsys activity activities | grep -m1 -A2 "topResumedActivity" | tee -a "$OUT/summary.txt" || true
@@ -67,7 +70,7 @@ jobs:
           target: google_apis_ps16k
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -memory 4096 -cores 2
           disable-animations: true
           script: bash "$GITHUB_WORKSPACE/smoke.sh"
       - name: Upload smoke evidence
