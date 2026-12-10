@@ -81,9 +81,9 @@ const COL_NODE_LOCKED := Color(0.16, 0.16, 0.19) # locked: grey
 const COL_ALLOC := Color(0.12, 0.32, 0.2)
 const COL_CLOSE := Color(0.35, 0.2, 0.14)
 const COL_ENTER := Color(0.85, 0.45, 0.08)
-const NODE_HEIGHT := 178.0 # battle.gd _style_btn custom_minimum_size.y
+const NODE_HEIGHT := 216.0 # touch target height (v6 UX)
 const MEDALLION_SIZE := 112.0
-const TOKEN_SIZE := 64.0
+const TOKEN_SIZE := 96.0
 
 # Distinct medallion color per area (battle.gd medallion: rounded panel +
 # centered initial letter).
@@ -184,7 +184,7 @@ func build(state: Dictionary) -> Control:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(title)
 
-	_points_label = _label("", 34, COL_GOLD)
+	_points_label = _label("", 38, COL_GOLD)
 	_points_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(_points_label)
 
@@ -196,7 +196,7 @@ func build(state: Dictionary) -> Control:
 	var path_box := VBoxContainer.new()
 	path_box.name = "PathBox"
 	path_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	path_box.add_theme_constant_override("separation", 6)
+	path_box.add_theme_constant_override("separation", 10)
 	scroll.add_child(path_box)
 
 	for i in Prog.AREA_ORDER.size():
@@ -212,7 +212,7 @@ func build(state: Dictionary) -> Control:
 	var close_btn := Button.new()
 	close_btn.name = "CloseButton"
 	close_btn.text = "Close"
-	_style_button(close_btn, COL_CLOSE, 46)
+	_style_button(close_btn, COL_CLOSE, 52)
 	close_btn.pressed.connect(func() -> void: closed.emit())
 	root.add_child(close_btn)
 
@@ -228,18 +228,18 @@ func _build_node_row(area_id: String) -> Control:
 	var aid := area_id
 	var row := HBoxContainer.new()
 	row.name = "NodeRow_" + aid
-	row.add_theme_constant_override("separation", 14)
+	row.add_theme_constant_override("separation", 18)
 
 	var medallion := _make_medallion(Prog.area_name(aid).substr(0, 1), _area_color(aid), MEDALLION_SIZE)
 	medallion.name = "Medallion_" + aid
 	row.add_child(medallion)
 	_medallions[aid] = medallion
 
-	var badge := _label("", 24, COL_GOLD)
+	var badge := _label("", 32, COL_GOLD)
 	badge.name = "BossBadge_" + aid
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	badge.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	badge.offset_top = -34
+	badge.offset_top = -46
 	badge.offset_bottom = -4
 	medallion.add_child(badge)
 	_badge_labels[aid] = badge
@@ -266,6 +266,7 @@ func _build_node_row(area_id: String) -> Control:
 func _make_medallion(letter: String, color: Color, size_px: float) -> Panel:
 	var panel := Panel.new()
 	panel.custom_minimum_size = Vector2(size_px, size_px)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = color
@@ -298,7 +299,7 @@ func _build_hero_token() -> Panel:
 	sb.shadow_color = Color(0, 0, 0, 0.5)
 	sb.shadow_offset = Vector2(0, 3)
 	token.add_theme_stylebox_override("panel", sb)
-	_token_label = _label("A", 36, COL_GOLD)
+	_token_label = _label("A", 48, COL_GOLD)
 	_token_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_token_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_token_label.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -345,7 +346,7 @@ func refresh(state: Dictionary) -> void:
 			status = "Tap for area details"
 		btn.text = "%s\n%s\n%s" % [String(area["name"]), String(area["subtitle"]), status]
 		btn.disabled = false # locked nodes stay tappable: preview explains the lock
-		_style_button(btn, bg, 40)
+		_style_button(btn, bg, 46)
 		btn.custom_minimum_size = Vector2(0, NODE_HEIGHT)
 		if is_current:
 			_add_border(btn, COL_GOLD, 5)
@@ -463,10 +464,10 @@ func _build_preview_overlay() -> void:
 	sb.shadow_size = 10
 	sb.shadow_color = Color(0, 0, 0, 0.55)
 	sb.shadow_offset = Vector2(0, 5)
-	sb.content_margin_left = 36
-	sb.content_margin_right = 36
-	sb.content_margin_top = 30
-	sb.content_margin_bottom = 30
+	sb.content_margin_left = 44
+	sb.content_margin_right = 44
+	sb.content_margin_top = 38
+	sb.content_margin_bottom = 38
 	card.add_theme_stylebox_override("panel", sb)
 	center.add_child(card)
 
@@ -516,7 +517,7 @@ func show_preview(area_id: String) -> void:
 
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 18)
-	var medallion := _make_medallion(String(area["name"]).substr(0, 1), _area_color(id), 96.0)
+	var medallion := _make_medallion(String(area["name"]).substr(0, 1), _area_color(id), MEDALLION_SIZE)
 	medallion.name = "PreviewMedallion"
 	header.add_child(medallion)
 	var titles := VBoxContainer.new()
@@ -524,7 +525,7 @@ func show_preview(area_id: String) -> void:
 	var title := _label(String(area["name"]), 52, COL_TITLE)
 	title.name = "PreviewTitle"
 	titles.add_child(title)
-	var subtitle := _label(String(area["subtitle"]), 32, Color(1, 1, 1, 0.75))
+	var subtitle := _label(String(area["subtitle"]), 36, Color(1, 1, 1, 0.75))
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	titles.add_child(subtitle)
 	header.add_child(titles)
@@ -534,7 +535,7 @@ func show_preview(area_id: String) -> void:
 	var level_text := "Recommended level: %d" % rec_level
 	if not hero.is_empty():
 		level_text += "   ·   Your level: %d" % int(hero.get("level", 1))
-	var level_label := _label(level_text, 36, COL_GOLD)
+	var level_label := _label(level_text, 40, COL_GOLD)
 	level_label.name = "PreviewLevel"
 	_preview_box.add_child(level_label)
 
@@ -542,18 +543,18 @@ func show_preview(area_id: String) -> void:
 	var enemy_names: Array = []
 	for enemy_name in enemies:
 		enemy_names.append(String(enemy_name))
-	var enemies_label := _label("Foes: %s" % ", ".join(enemy_names), 34, Color.WHITE)
+	var enemies_label := _label("Foes: %s" % ", ".join(enemy_names), 38, Color.WHITE)
 	enemies_label.name = "PreviewEnemies"
 	enemies_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_preview_box.add_child(enemies_label)
 
 	var boss_name := String((norm["area_bosses"] as Dictionary).get(id, Prog.default_boss_name(id)))
-	var boss_label := _label("Boss: %s%s" % [boss_name, "  ✓ defeated" if boss_done else ""], 36, Color(1.0, 0.6, 0.45))
+	var boss_label := _label("Boss: %s%s" % [boss_name, "  ✓ defeated" if boss_done else ""], 40, Color(1.0, 0.6, 0.45))
 	boss_label.name = "PreviewBoss"
 	boss_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_preview_box.add_child(boss_label)
 
-	var rewards_label := _label("", 34, Color(0.7, 1.0, 0.75))
+	var rewards_label := _label("", 38, Color(0.7, 1.0, 0.75))
 	rewards_label.name = "PreviewRewards"
 	rewards_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if first_done:
@@ -564,7 +565,7 @@ func show_preview(area_id: String) -> void:
 			int(reward["gems"]), String(reward["charm_name"]), String(reward["charm_desc"])]
 	_preview_box.add_child(rewards_label)
 
-	var lock_label := _label("", 36, Color(1.0, 0.55, 0.45))
+	var lock_label := _label("", 40, Color(1.0, 0.55, 0.45))
 	lock_label.name = "PreviewLock"
 	lock_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lock_label.visible = not unlocked
@@ -579,7 +580,7 @@ func show_preview(area_id: String) -> void:
 	enter_btn.text = "Enter"
 	enter_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	enter_btn.visible = unlocked
-	_style_button(enter_btn, COL_ENTER, 46)
+	_style_button(enter_btn, COL_ENTER, 52)
 	enter_btn.pressed.connect(func() -> void:
 		hide_preview()
 		area_chosen.emit(id))
@@ -588,7 +589,7 @@ func show_preview(area_id: String) -> void:
 	close_btn.name = "PreviewClose"
 	close_btn.text = "Close"
 	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_button(close_btn, COL_CLOSE, 46)
+	_style_button(close_btn, COL_CLOSE, 52)
 	close_btn.pressed.connect(func() -> void: hide_preview())
 	buttons.add_child(close_btn)
 	_preview_box.add_child(buttons)
@@ -638,7 +639,7 @@ func build_levelup_panel(points: int, hero: Dictionary = {}, prog_state: Diction
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
-	_levelup_points_label = _label("", 38, COL_GOLD)
+	_levelup_points_label = _label("", 42, COL_GOLD)
 	_levelup_points_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_levelup_points_label)
 
@@ -656,12 +657,12 @@ func build_levelup_panel(points: int, hero: Dictionary = {}, prog_state: Diction
 		btn.name = "Alloc_" + stat
 		btn.text = String(row["text"])
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_style_button(btn, COL_ALLOC, 44)
+		_style_button(btn, COL_ALLOC, 50)
 		btn.pressed.connect(func() -> void: allocate_requested.emit(stat))
 		hbox.add_child(btn)
-		var cur := _label("", 36, Color.WHITE)
+		var cur := _label("", 40, Color.WHITE)
 		cur.name = "AllocPreview_" + stat
-		cur.custom_minimum_size = Vector2(300, 0)
+		cur.custom_minimum_size = Vector2(340, 0)
 		cur.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		hbox.add_child(cur)
 		box.add_child(hbox)
@@ -671,8 +672,8 @@ func build_levelup_panel(points: int, hero: Dictionary = {}, prog_state: Diction
 	var later := Button.new()
 	later.name = "LevelUpLater"
 	later.text = "Later"
-	_style_button(later, COL_CLOSE, 42)
-	later.custom_minimum_size = Vector2(0, 110)
+	_style_button(later, COL_CLOSE, 48)
+	later.custom_minimum_size = Vector2(0, 160)
 	later.pressed.connect(func() -> void: levelup_closed.emit())
 	box.add_child(later)
 
@@ -780,7 +781,7 @@ func _label(text: String, size: int, color: Color) -> Label:
 	return l
 
 
-## battle.gd _style_btn equivalent (14px corners, 178 tall, shadow).
+## battle.gd _style_btn equivalent (14px corners, NODE_HEIGHT tall, shadow).
 func _style_button(b: Button, bg: Color, font_size: int) -> void:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
@@ -797,12 +798,20 @@ func _style_button(b: Button, bg: Color, font_size: int) -> void:
 	var hover := sb.duplicate() as StyleBoxFlat
 	hover.bg_color = bg.lightened(0.15)
 	b.add_theme_stylebox_override("hover", hover)
-	b.add_theme_stylebox_override("pressed", hover)
+	var pressed := sb.duplicate() as StyleBoxFlat
+	pressed.bg_color = bg.darkened(0.12)
+	b.add_theme_stylebox_override("pressed", pressed)
+	var focus := sb.duplicate() as StyleBoxFlat
+	focus.border_color = Color(1.0, 0.85, 0.3)
+	focus.set_border_width_all(4)
+	b.add_theme_stylebox_override("focus", focus)
 	var dis := sb.duplicate() as StyleBoxFlat
 	dis.bg_color = bg.darkened(0.35)
 	b.add_theme_stylebox_override("disabled", dis)
 	b.add_theme_color_override("font_color", Color.WHITE)
 	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.6))
+	b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	b.add_theme_constant_override("outline_size", 6)
 	b.add_theme_font_size_override("font_size", font_size)
 
 

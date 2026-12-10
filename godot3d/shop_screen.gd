@@ -53,7 +53,7 @@ class_name ShopScreen
 ##   strip.use_elixir_requested.connect(...)   # -> prog.use_elixir()
 ##   strip.refresh_counts(hero)                # after any use/purchase
 ##
-## Layout: 1080x2400 design space; 178-unit touch buttons and the dark
+## Layout: 1080x2400 design space; 216-unit touch buttons and the dark
 ## panel / orange-blue palette of battle.gd and map_screen.gd.
 
 signal buy_requested(item: String)
@@ -71,8 +71,8 @@ const COL_BUY := Color(0.1, 0.26, 0.36)
 const COL_BUY_CONFIRM := Color(0.85, 0.45, 0.08)
 const COL_SELL := Color(0.12, 0.32, 0.2)
 const COL_CLOSE := Color(0.35, 0.2, 0.14)
-const ROW_HEIGHT := 178.0
-const MEDALLION_SIZE := 96.0
+const ROW_HEIGHT := 216.0
+const MEDALLION_SIZE := 120.0
 const CONFIRM_SECONDS := 3.0
 
 const ITEM_COLORS := {
@@ -98,7 +98,7 @@ class InventoryStrip extends HBoxContainer:
 
 	func _init() -> void:
 		name = "InventoryStrip"
-		add_theme_constant_override("separation", 16)
+		add_theme_constant_override("separation", 20)
 		_potion_btn = _make_button("StripPotion", "Potion", ITEM_COLORS["potion"])
 		_potion_btn.pressed.connect(func() -> void: use_potion_requested.emit())
 		add_child(_potion_btn)
@@ -111,7 +111,7 @@ class InventoryStrip extends HBoxContainer:
 	func _make_button(btn_name: String, item_name: String, color: Color) -> Button:
 		var btn := Button.new()
 		btn.name = btn_name
-		btn.custom_minimum_size = Vector2(300, 150)
+		btn.custom_minimum_size = Vector2(320, 168)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = COL_PANEL
@@ -122,26 +122,36 @@ class InventoryStrip extends HBoxContainer:
 		sb.shadow_color = Color(0, 0, 0, 0.45)
 		sb.shadow_offset = Vector2(0, 3)
 		btn.add_theme_stylebox_override("normal", sb)
+		var hover := sb.duplicate() as StyleBoxFlat
+		hover.bg_color = COL_PANEL.lightened(0.15)
+		btn.add_theme_stylebox_override("hover", hover)
+		var pressed := sb.duplicate() as StyleBoxFlat
+		pressed.bg_color = COL_PANEL.darkened(0.12)
+		btn.add_theme_stylebox_override("pressed", pressed)
+		var focus := sb.duplicate() as StyleBoxFlat
+		focus.border_color = Color(1.0, 0.85, 0.3)
+		focus.set_border_width_all(4)
+		btn.add_theme_stylebox_override("focus", focus)
 		var dis := sb.duplicate() as StyleBoxFlat
 		dis.bg_color = COL_PANEL.darkened(0.4)
 		btn.add_theme_stylebox_override("disabled", dis)
 		var initial := Label.new()
 		initial.text = item_name.substr(0, 1)
-		initial.add_theme_font_size_override("font_size", 56)
+		initial.add_theme_font_size_override("font_size", 64)
 		initial.add_theme_color_override("font_color", color.lightened(0.25))
 		initial.position = Vector2(24, 18)
 		btn.add_child(initial)
 		var name_label := Label.new()
 		name_label.text = item_name
-		name_label.add_theme_font_size_override("font_size", 40)
+		name_label.add_theme_font_size_override("font_size", 48)
 		name_label.add_theme_color_override("font_color", Color.WHITE)
 		name_label.position = Vector2(104, 22)
 		btn.add_child(name_label)
 		var count := Label.new()
 		count.name = "Count"
-		count.add_theme_font_size_override("font_size", 38)
+		count.add_theme_font_size_override("font_size", 44)
 		count.add_theme_color_override("font_color", COL_GOLD)
-		count.position = Vector2(104, 78)
+		count.position = Vector2(104, 86)
 		btn.add_child(count)
 		return btn
 
@@ -160,6 +170,8 @@ var _count_labels: Dictionary = {} # item -> Label
 var _action_buttons: Dictionary = {} # item -> Button
 var _prices: Dictionary = {} # item -> int
 var _confirm_item := ""
+var _showing_hint := false
+const HINT_TEXT := "Not enough gold yet — win battles to earn more gold!"
 var _confirm_deadline_ms := 0
 var _built := false
 
@@ -188,6 +200,7 @@ func build(state: Dictionary) -> Control:
 	_action_buttons.clear()
 	_prices.clear()
 	_confirm_item = ""
+	_showing_hint = false
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
@@ -208,11 +221,11 @@ func build(state: Dictionary) -> Control:
 	root.add_theme_constant_override("separation", 14)
 	margin.add_child(root)
 
-	var title := _label("SHOP", 58, COL_TITLE)
+	var title := _label("SHOP", 64, COL_TITLE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(title)
 
-	_header_label = _label("", 40, COL_GOLD)
+	_header_label = _label("", 46, COL_GOLD)
 	_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(_header_label)
 
@@ -236,7 +249,7 @@ func build(state: Dictionary) -> Control:
 	for row in rows:
 		rows_box.add_child(_build_row(row))
 
-	_message_label = _label("", 36, Color.WHITE)
+	_message_label = _label("", 40, Color.WHITE)
 	_message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(_message_label)
@@ -244,7 +257,7 @@ func build(state: Dictionary) -> Control:
 	var close_btn := Button.new()
 	close_btn.name = "CloseButton"
 	close_btn.text = "Close"
-	_style_button(close_btn, COL_CLOSE, 46)
+	_style_button(close_btn, COL_CLOSE, 54)
 	close_btn.pressed.connect(func() -> void: closed.emit())
 	root.add_child(close_btn)
 
@@ -266,14 +279,14 @@ func _build_row(row: Dictionary) -> Control:
 	sb.shadow_size = 6
 	sb.shadow_color = Color(0, 0, 0, 0.45)
 	sb.shadow_offset = Vector2(0, 3)
-	sb.content_margin_left = 28
-	sb.content_margin_right = 28
-	sb.content_margin_top = 20
-	sb.content_margin_bottom = 20
+	sb.content_margin_left = 32
+	sb.content_margin_right = 32
+	sb.content_margin_top = 24
+	sb.content_margin_bottom = 24
 	panel.add_theme_stylebox_override("panel", sb)
 
 	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 20)
+	hbox.add_theme_constant_override("separation", 24)
 	panel.add_child(hbox)
 
 	var medallion := _make_medallion(String(row["name"]).substr(0, 1), ITEM_COLORS.get(item, COL_BUY))
@@ -283,12 +296,12 @@ func _build_row(row: Dictionary) -> Control:
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_theme_constant_override("separation", 4)
-	var name_label := _label(String(row["name"]), 48, Color.WHITE)
+	var name_label := _label(String(row["name"]), 54, Color.WHITE)
 	info.add_child(name_label)
-	var detail_label := _label(String(row["detail"]), 32, Color(1, 1, 1, 0.7))
+	var detail_label := _label(String(row["detail"]), 36, Color(1, 1, 1, 0.7))
 	detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.add_child(detail_label)
-	var count_label := _label("", 34, COL_GOLD)
+	var count_label := _label("", 38, COL_GOLD)
 	count_label.name = "Count_" + item
 	info.add_child(count_label)
 	hbox.add_child(info)
@@ -296,8 +309,8 @@ func _build_row(row: Dictionary) -> Control:
 
 	var btn := Button.new()
 	btn.name = ("Buy_" if kind == "buy" else "Sell_") + item
-	btn.custom_minimum_size = Vector2(280, ROW_HEIGHT)
-	_style_button(btn, COL_BUY if kind == "buy" else COL_SELL, 44)
+	btn.custom_minimum_size = Vector2(320, ROW_HEIGHT)
+	_style_button(btn, COL_BUY if kind == "buy" else COL_SELL, 52)
 	if kind == "buy":
 		btn.pressed.connect(func() -> void: _on_buy_pressed(item))
 	else:
@@ -312,6 +325,7 @@ func _build_row(row: Dictionary) -> Control:
 func _make_medallion(letter: String, color: Color) -> Panel:
 	var panel := Panel.new()
 	panel.custom_minimum_size = Vector2(MEDALLION_SIZE, MEDALLION_SIZE)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = color
@@ -322,7 +336,7 @@ func _make_medallion(letter: String, color: Color) -> Panel:
 	sb.shadow_color = Color(0, 0, 0, 0.45)
 	sb.shadow_offset = Vector2(0, 3)
 	panel.add_theme_stylebox_override("panel", sb)
-	var label := _label(letter, 52, Color.WHITE)
+	var label := _label(letter, 64, Color.WHITE)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -349,7 +363,7 @@ func _on_buy_pressed(item: String) -> void:
 	_confirm_deadline_ms = Time.get_ticks_msec() + int(CONFIRM_SECONDS * 1000.0)
 	var btn := _action_buttons[item] as Button
 	btn.text = "Confirm\n%dg?" % int(_prices[item])
-	_style_button(btn, COL_BUY_CONFIRM, 44)
+	_style_button(btn, COL_BUY_CONFIRM, 52)
 
 
 ## The item whose Buy button is currently armed, "" when none.
@@ -365,7 +379,7 @@ func cancel_confirm() -> void:
 	var item := _confirm_item
 	_confirm_item = ""
 	_restore_button_text(item)
-	_style_button(_action_buttons[item] as Button, COL_BUY, 44)
+	_style_button(_action_buttons[item] as Button, COL_BUY, 52)
 
 
 func _check_confirm_expiry(now_ms: int) -> void:
@@ -413,10 +427,20 @@ func refresh(state: Dictionary) -> void:
 		or int(c["focus_stock"]) <= 0 or int(c["focus_charms"]) >= Prog.FOCUS_CHARM_MAX
 	(_action_buttons["gem"] as Button).disabled = c["gems"] < 1
 	(_action_buttons["shard"] as Button).disabled = c["shards"] < 1
+	# Empty-state hint: nothing affordable yet and no transaction
+	# message on screen -> point the player at battles for gold.
+	if int(c["gold"]) < Prog.POTION_PRICE:
+		if _message_label.text == "" or _showing_hint:
+			_message_label.text = HINT_TEXT
+			_showing_hint = true
+	elif _showing_hint:
+		_message_label.text = ""
+		_showing_hint = false
 
 
 ## Show a transaction result (e.g. Progression's {message}) under the rows.
 func show_message(text: String) -> void:
+	_showing_hint = false
 	if _message_label != null:
 		_message_label.text = text
 
@@ -474,12 +498,20 @@ func _style_button(b: Button, bg: Color, font_size: int) -> void:
 	var hover := sb.duplicate() as StyleBoxFlat
 	hover.bg_color = bg.lightened(0.15)
 	b.add_theme_stylebox_override("hover", hover)
-	b.add_theme_stylebox_override("pressed", hover)
+	var pressed := sb.duplicate() as StyleBoxFlat
+	pressed.bg_color = bg.darkened(0.12)
+	b.add_theme_stylebox_override("pressed", pressed)
+	var focus := sb.duplicate() as StyleBoxFlat
+	focus.border_color = Color(1.0, 0.85, 0.3)
+	focus.set_border_width_all(4)
+	b.add_theme_stylebox_override("focus", focus)
 	var dis := sb.duplicate() as StyleBoxFlat
 	dis.bg_color = bg.darkened(0.4)
 	b.add_theme_stylebox_override("disabled", dis)
 	b.add_theme_color_override("font_color", Color.WHITE)
 	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.55))
+	b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	b.add_theme_constant_override("outline_size", 6)
 	b.add_theme_font_size_override("font_size", font_size)
 	if b.custom_minimum_size.y < ROW_HEIGHT:
 		b.custom_minimum_size.y = ROW_HEIGHT

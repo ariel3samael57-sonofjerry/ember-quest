@@ -131,7 +131,7 @@ func build(state: Dictionary) -> Control:
 	_name_label.name = "HeroName"
 	_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_box.add_child(_name_label)
-	_tier_label = _label("", 34, COL_GOLD)
+	_tier_label = _label("", 38, COL_GOLD)
 	_tier_label.name = "HeroTier"
 	_tier_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_box.add_child(_tier_label)
@@ -140,7 +140,7 @@ func build(state: Dictionary) -> Control:
 	# XP bar.
 	_xp_bar = ProgressBar.new()
 	_xp_bar.name = "XpBar"
-	_xp_bar.custom_minimum_size = Vector2(0, 44)
+	_xp_bar.custom_minimum_size = Vector2(0, 52)
 	_xp_bar.min_value = 0
 	_xp_bar.max_value = 40
 	_xp_bar.value = 0
@@ -156,7 +156,7 @@ func build(state: Dictionary) -> Control:
 	bar_fill.set_corner_radius_all(10)
 	_xp_bar.add_theme_stylebox_override("fill", bar_fill)
 	body.add_child(_xp_bar)
-	_xp_label = _label("", 34, Color.WHITE)
+	_xp_label = _label("", 38, Color.WHITE)
 	_xp_label.name = "XpLabel"
 	_xp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(_xp_label)
@@ -180,7 +180,7 @@ func build(state: Dictionary) -> Control:
 	]:
 		grid.add_child(_build_stat_cell(String(stat["key"]), String(stat["label"])))
 
-	_buff_label = _label("", 34, Color(0.7, 1.0, 0.75))
+	_buff_label = _label("", 38, Color(0.7, 1.0, 0.75))
 	_buff_label.name = "BuffLabel"
 	_buff_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_buff_label.visible = false
@@ -197,7 +197,7 @@ func build(state: Dictionary) -> Control:
 	var close_btn := Button.new()
 	close_btn.name = "CloseButton"
 	close_btn.text = "Close"
-	_style_button(close_btn, COL_CLOSE, 46)
+	_style_button(close_btn, COL_CLOSE, 54)
 	close_btn.pressed.connect(func() -> void: closed.emit())
 	root.add_child(close_btn)
 
@@ -222,7 +222,7 @@ func _build_stat_cell(key: String, label_text: String) -> Control:
 	panel.add_theme_stylebox_override("panel", sb)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 2)
-	var caption := _label(label_text.to_upper(), 28, Color(1, 1, 1, 0.6))
+	var caption := _label(label_text.to_upper(), 32, Color(1, 1, 1, 0.6))
 	box.add_child(caption)
 	var value := _label("", 46, Color.WHITE)
 	value.name = "Stat_" + key
@@ -297,7 +297,7 @@ func _refresh_charms(prog: Dictionary) -> void:
 		var id := String(area_id)
 		var def := Prog.charm_def_for_area(id)
 		var has_it := owned.has(String(def["id"]))
-		var row := _label("", 34, COL_GOLD if has_it else Color(1, 1, 1, 0.4))
+		var row := _label("", 38, COL_GOLD if has_it else Color(1, 1, 1, 0.4))
 		row.name = "Charm_" + String(def["id"])
 		row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if has_it:
@@ -306,7 +306,7 @@ func _refresh_charms(prog: Dictionary) -> void:
 			row.text = "· %s — defeat the %s boss" % [String(def["name"]), Prog.area_short_name(id)]
 		_charms_box.add_child(row)
 	var focus := clampi(int(prog.get("focus_charms", 0)), 0, Prog.FOCUS_CHARM_MAX)
-	var focus_row := _label("", 34, COL_GOLD if focus > 0 else Color(1, 1, 1, 0.4))
+	var focus_row := _label("", 38, COL_GOLD if focus > 0 else Color(1, 1, 1, 0.4))
 	focus_row.name = "Charm_focus"
 	focus_row.text = "✓ Charm of Focus x%d — +%d%% crit" % [focus, int(round(focus * Prog.FOCUS_CHARM_CRIT_BONUS * 100.0))] if focus > 0 \
 		else "· Charm of Focus — buy in the shop (120g)"
@@ -337,11 +337,19 @@ func _style_button(b: Button, bg: Color, font_size: int) -> void:
 	var hover := sb.duplicate() as StyleBoxFlat
 	hover.bg_color = bg.lightened(0.15)
 	b.add_theme_stylebox_override("hover", hover)
-	b.add_theme_stylebox_override("pressed", hover)
+	var pressed := sb.duplicate() as StyleBoxFlat
+	pressed.bg_color = bg.darkened(0.12)
+	b.add_theme_stylebox_override("pressed", pressed)
+	var focus := sb.duplicate() as StyleBoxFlat
+	focus.border_color = Color(1.0, 0.85, 0.3)
+	focus.set_border_width_all(4)
+	b.add_theme_stylebox_override("focus", focus)
 	var dis := sb.duplicate() as StyleBoxFlat
 	dis.bg_color = bg.darkened(0.4)
 	b.add_theme_stylebox_override("disabled", dis)
 	b.add_theme_color_override("font_color", Color.WHITE)
 	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.55))
+	b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	b.add_theme_constant_override("outline_size", 6)
 	b.add_theme_font_size_override("font_size", font_size)
-	b.custom_minimum_size = Vector2(0, 178)
+	b.custom_minimum_size = Vector2(0, 216)

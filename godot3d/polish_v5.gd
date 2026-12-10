@@ -71,8 +71,9 @@ extends RefCounted
 ##    then emits (coordinator: save progress, show map/title, disable
 ##    battle buttons). Settings emits WITHOUT unpausing — the settings
 ##    panel is also ALWAYS, so it works above the pause menu and closing
-##    it returns to the still-paused menu. NOTE: tap-outside no longer
-##    resumes (v4 behavior); buttons only, to avoid accidental resumes.
+##    it returns to the still-paused menu. NOTE (v6): tapping the dim
+##    outside the pause panel resumes (same as Resume); tapping the
+##    settings dim closes settings and emits closed.
 ##
 ## 6. SETTINGS — one panel replaces the title-screen scatter: a11y toggle
 ##    row (~2555-2578), Music/SFX sliders (~2579-2604), Sound ON/OFF
@@ -131,8 +132,8 @@ const COL_PRIMARY := Color(0.85, 0.45, 0.08)
 const COL_SECONDARY := Color(0.1, 0.26, 0.36)
 const COL_CLOSE := Color(0.35, 0.2, 0.14)
 const COL_DIM := Color(0.0, 0.0, 0.0, 0.55)
-const TOUCH_HEIGHT := 178.0
-const BUTTON_HEIGHT := 150.0
+const TOUCH_HEIGHT := 232.0
+const BUTTON_HEIGHT := 190.0
 
 # ------------------------------------------------------------- low-HP consts
 const LOW_HP_THRESHOLD := 0.30
@@ -208,13 +209,13 @@ class AreaBanner extends PanelContainer:
 		_title_label = Label.new()
 		_title_label.name = "AreaBannerTitle"
 		_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_title_label.add_theme_font_size_override("font_size", 64)
+		_title_label.add_theme_font_size_override("font_size", 68)
 		_title_label.add_theme_color_override("font_color", COL_TITLE)
 		vb.add_child(_title_label)
 		_subtitle_label = Label.new()
 		_subtitle_label.name = "AreaBannerSubtitle"
 		_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_subtitle_label.add_theme_font_size_override("font_size", 34)
+		_subtitle_label.add_theme_font_size_override("font_size", 38)
 		_subtitle_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
 		vb.add_child(_subtitle_label)
 		visible = false
@@ -496,7 +497,7 @@ class ComboLabel extends Label:
 
 	func _init() -> void:
 		name = "ComboLabel"
-		add_theme_font_size_override("font_size", 44)
+		add_theme_font_size_override("font_size", 48)
 		add_theme_color_override("font_color", COL_COMBO)
 		add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 		add_theme_constant_override("outline_size", 8)
@@ -624,6 +625,7 @@ class PauseMenu extends Control:
 		dim.color = COL_DIM
 		dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 		dim.mouse_filter = Control.MOUSE_FILTER_STOP
+		dim.gui_input.connect(_on_dim_gui_input)
 		add_child(dim)
 		var panel := PanelContainer.new()
 		panel.name = "PausePanel"
@@ -631,16 +633,16 @@ class PauseMenu extends Control:
 		panel.anchor_right = 0.5
 		panel.anchor_top = 0.5
 		panel.anchor_bottom = 0.5
-		panel.offset_left = -360
-		panel.offset_right = 360
-		panel.offset_top = -380
-		panel.offset_bottom = 380
+		panel.offset_left = -400
+		panel.offset_right = 400
+		panel.offset_top = -440
+		panel.offset_bottom = 440
 		panel.add_theme_stylebox_override("panel", PolishV5._panel_stylebox(COL_TITLE))
 		add_child(panel)
 		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 18)
+		vb.add_theme_constant_override("separation", 22)
 		panel.add_child(vb)
-		var title := PolishV5._make_label("PAUSED", 64, COL_GOLD)
+		var title := PolishV5._make_label("PAUSED", 68, COL_GOLD)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vb.add_child(title)
 		_resume_btn = _make_menu_button("PauseResume", "Resume", COL_PRIMARY)
@@ -658,8 +660,12 @@ class PauseMenu extends Control:
 		var b := Button.new()
 		b.name = btn_name
 		b.text = text
-		PolishV5._style_button(b, bg, 48, BUTTON_HEIGHT)
+		PolishV5._style_button(b, bg, 54, BUTTON_HEIGHT)
 		return b
+
+	func _on_dim_gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+			_on_resume()
 
 	## Shows the menu and pauses the tree.
 	func open() -> void:
@@ -721,6 +727,10 @@ static func default_settings_state() -> Dictionary:
 		"high_contrast": false,
 		"text_size": "normal",
 		"reduce_flash": false,
+		"one_hand": "off",
+		"orientation": "portrait",
+		"auto_battle": false,
+		"confirm_quit": false,
 	}
 
 
@@ -736,6 +746,12 @@ static func normalize_settings_state(d: Dictionary) -> Dictionary:
 	var ts := str(d.get("text_size", "normal"))
 	out["text_size"] = ts if ts in ["normal", "large"] else "normal"
 	out["reduce_flash"] = bool(d.get("reduce_flash", false))
+	var oh := str(d.get("one_hand", "off"))
+	out["one_hand"] = oh if oh in ["off", "left", "right"] else "off"
+	var ori := str(d.get("orientation", "portrait"))
+	out["orientation"] = ori if ori in ["portrait", "landscape", "auto"] else "portrait"
+	out["auto_battle"] = bool(d.get("auto_battle", false))
+	out["confirm_quit"] = bool(d.get("confirm_quit", false))
 	return out
 
 
@@ -758,6 +774,8 @@ static func split_settings_state(state: Dictionary) -> Dictionary:
 		"battle": {
 			"muted": s["muted"], "speed": s["speed"],
 			"music_vol": s["music_vol"], "sfx_vol": s["sfx_vol"],
+			"one_hand": s["one_hand"], "orientation": s["orientation"],
+			"auto_battle": s["auto_battle"], "confirm_quit": s["confirm_quit"],
 		},
 		"accessibility": {
 			"high_contrast": s["high_contrast"], "text_size": s["text_size"],
@@ -766,12 +784,14 @@ static func split_settings_state(state: Dictionary) -> Dictionary:
 	}
 
 
-## One settings panel replacing the title-screen scatter. Sections:
-## Audio (Music/SFX sliders, Sound on/off), Accessibility (High Contrast,
-## Text Size, Reduce Flash — accessibility.gd state keys), Gameplay
-## (Battle Speed 1x/2x). Emits setting_changed(key, value) per change
-## and closed on Close. Root is PROCESS_MODE_ALWAYS so it works from
-## the pause menu. refresh() syncs controls without emitting.
+## One settings panel replacing the title-screen scatter. Sections
+## (v6 order): Sound (Music/SFX sliders, Sound on/off), Display (Text
+## Size, One-Hand Mode, Orientation), Gameplay (Battle Speed 1x/2x,
+## Auto-Battle, Confirm Before Quit, Replay Tutorial), Accessibility
+## (High Contrast, Reduce Flash). Emits setting_changed(key, value)
+## per change and closed on Close (or tap outside the panel on the
+## dim). Root is PROCESS_MODE_ALWAYS so it works from the pause menu.
+## refresh() syncs controls without emitting.
 class SettingsPanel extends Control:
 	signal setting_changed(key: String, value: Variant)
 	signal closed
@@ -787,6 +807,11 @@ class SettingsPanel extends Control:
 	var _flash_btn: Button
 	var _speed1_btn: Button
 	var _speed2_btn: Button
+	var _one_hand_btn: Button
+	var _orientation_btn: Button
+	var _auto_battle_btn: Button
+	var _confirm_quit_btn: Button
+	var _replay_tutorial_btn: Button
 	var _open := false
 
 	func _init(state: Dictionary = {}) -> void:
@@ -800,6 +825,7 @@ class SettingsPanel extends Control:
 		dim.color = COL_DIM
 		dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 		dim.mouse_filter = Control.MOUSE_FILTER_STOP
+		dim.gui_input.connect(_on_dim_gui_input)
 		add_child(dim)
 		var panel := PanelContainer.new()
 		panel.name = "SettingsPanelBox"
@@ -809,8 +835,8 @@ class SettingsPanel extends Control:
 		panel.anchor_bottom = 0.5
 		panel.offset_left = -440
 		panel.offset_right = 440
-		panel.offset_top = -800
-		panel.offset_bottom = 800
+		panel.offset_top = -920
+		panel.offset_bottom = 920
 		panel.add_theme_stylebox_override("panel", PolishV5._panel_stylebox(COL_TITLE))
 		add_child(panel)
 		var scroll := ScrollContainer.new()
@@ -820,11 +846,11 @@ class SettingsPanel extends Control:
 		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		vb.add_theme_constant_override("separation", 16)
 		scroll.add_child(vb)
-		var title := PolishV5._make_label("SETTINGS", 58, COL_TITLE)
+		var title := PolishV5._make_label("SETTINGS", 64, COL_TITLE)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vb.add_child(title)
 
-		_add_section(vb, "Audio")
+		_add_section(vb, "Sound")
 		_music_slider = _add_slider_row(vb, "Music", "MusicSlider", "MusicValue")
 		_music_value = vb.find_child("MusicValue", true, false) as Label
 		_music_slider.value_changed.connect(func(v: float) -> void: _apply_change("music_vol", v))
@@ -834,19 +860,19 @@ class SettingsPanel extends Control:
 		_mute_btn = _add_toggle_row(vb, "MuteToggle")
 		_mute_btn.toggled.connect(func(on: bool) -> void: _apply_change("muted", not on))
 
-		_add_section(vb, "Accessibility")
-		_contrast_btn = _add_toggle_row(vb, "ContrastToggle")
-		_contrast_btn.toggled.connect(func(on: bool) -> void: _apply_change("high_contrast", on))
+		_add_section(vb, "Display")
 		_text_btn = _add_toggle_row(vb, "TextSizeToggle")
 		_text_btn.toggled.connect(func(on: bool) -> void: _apply_change("text_size", "large" if on else "normal"))
-		_flash_btn = _add_toggle_row(vb, "ReduceFlashToggle")
-		_flash_btn.toggled.connect(func(on: bool) -> void: _apply_change("reduce_flash", on))
+		_one_hand_btn = _add_cycle_row(vb, "OneHandButton")
+		_one_hand_btn.pressed.connect(_on_one_hand_pressed)
+		_orientation_btn = _add_cycle_row(vb, "OrientationButton")
+		_orientation_btn.pressed.connect(_on_orientation_pressed)
 
 		_add_section(vb, "Gameplay")
 		var speed_row := HBoxContainer.new()
 		speed_row.add_theme_constant_override("separation", 12)
 		vb.add_child(speed_row)
-		var speed_label := PolishV5._make_label("Battle Speed", 36, Color.WHITE)
+		var speed_label := PolishV5._make_label("Battle Speed", 40, Color.WHITE)
 		speed_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		speed_row.add_child(speed_label)
 		_speed1_btn = _make_speed_button("Speed1Button", "1x")
@@ -855,11 +881,27 @@ class SettingsPanel extends Control:
 		_speed2_btn = _make_speed_button("Speed2Button", "2x")
 		_speed2_btn.pressed.connect(func() -> void: _apply_change("speed", 2.0))
 		speed_row.add_child(_speed2_btn)
+		_auto_battle_btn = _add_toggle_row(vb, "AutoBattleToggle")
+		_auto_battle_btn.toggled.connect(func(on: bool) -> void: _apply_change("auto_battle", on))
+		_confirm_quit_btn = _add_toggle_row(vb, "ConfirmQuitToggle")
+		_confirm_quit_btn.toggled.connect(func(on: bool) -> void: _apply_change("confirm_quit", on))
+		_replay_tutorial_btn = Button.new()
+		_replay_tutorial_btn.name = "ReplayTutorialButton"
+		_replay_tutorial_btn.text = "Replay Tutorial"
+		PolishV5._style_button(_replay_tutorial_btn, COL_SECONDARY, 44, 144.0)
+		_replay_tutorial_btn.pressed.connect(func() -> void: setting_changed.emit("replay_tutorial", true))
+		vb.add_child(_replay_tutorial_btn)
+
+		_add_section(vb, "Accessibility")
+		_contrast_btn = _add_toggle_row(vb, "ContrastToggle")
+		_contrast_btn.toggled.connect(func(on: bool) -> void: _apply_change("high_contrast", on))
+		_flash_btn = _add_toggle_row(vb, "ReduceFlashToggle")
+		_flash_btn.toggled.connect(func(on: bool) -> void: _apply_change("reduce_flash", on))
 
 		var close_btn := Button.new()
 		close_btn.name = "SettingsClose"
 		close_btn.text = "Close"
-		PolishV5._style_button(close_btn, COL_CLOSE, 46, BUTTON_HEIGHT)
+		PolishV5._style_button(close_btn, COL_CLOSE, 54, BUTTON_HEIGHT)
 		close_btn.pressed.connect(func() -> void:
 			close()
 			closed.emit())
@@ -868,28 +910,50 @@ class SettingsPanel extends Control:
 		refresh(_state)
 
 	func _add_section(vb: VBoxContainer, text: String) -> void:
-		var l := PolishV5._make_label(text, 42, COL_GOLD)
+		var l := PolishV5._make_label(text, 48, COL_GOLD)
 		vb.add_child(l)
+
+	func _on_dim_gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+			close()
+			closed.emit()
+
+	func _on_one_hand_pressed() -> void:
+		var cur := str(_state.get("one_hand", "off"))
+		var nxt := "left" if cur == "off" else ("right" if cur == "left" else "off")
+		_apply_change("one_hand", nxt)
+
+	func _on_orientation_pressed() -> void:
+		var cur := str(_state.get("orientation", "portrait"))
+		var nxt := "landscape" if cur == "portrait" else ("auto" if cur == "landscape" else "portrait")
+		_apply_change("orientation", nxt)
+
+	func _add_cycle_row(vb: VBoxContainer, btn_name: String) -> Button:
+		var b := Button.new()
+		b.name = btn_name
+		PolishV5._style_button(b, COL_SECONDARY, 44, 144.0)
+		vb.add_child(b)
+		return b
 
 	func _add_slider_row(vb: VBoxContainer, label_text: String, slider_name: String, value_name: String) -> HSlider:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
 		vb.add_child(row)
-		var lab := PolishV5._make_label(label_text, 36, Color.WHITE)
-		lab.custom_minimum_size = Vector2(240, 0)
+		var lab := PolishV5._make_label(label_text, 40, Color.WHITE)
+		lab.custom_minimum_size = Vector2(260, 0)
 		row.add_child(lab)
 		var slider := HSlider.new()
 		slider.name = slider_name
 		slider.min_value = 0.0
 		slider.max_value = 1.0
 		slider.step = 0.05
-		slider.custom_minimum_size = Vector2(0, 88)
+		slider.custom_minimum_size = Vector2(0, 120)
 		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		PolishV5._style_slider(slider)
 		row.add_child(slider)
-		var val := PolishV5._make_label("", 36, COL_GOLD)
+		var val := PolishV5._make_label("", 40, COL_GOLD)
 		val.name = value_name
-		val.custom_minimum_size = Vector2(110, 0)
+		val.custom_minimum_size = Vector2(130, 0)
 		row.add_child(val)
 		return slider
 
@@ -897,7 +961,7 @@ class SettingsPanel extends Control:
 		var b := Button.new()
 		b.name = btn_name
 		b.toggle_mode = true
-		PolishV5._style_button(b, COL_SECONDARY, 40, 120.0)
+		PolishV5._style_button(b, COL_SECONDARY, 44, 144.0)
 		vb.add_child(b)
 		return b
 
@@ -906,8 +970,8 @@ class SettingsPanel extends Control:
 		b.name = btn_name
 		b.text = text
 		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(170, 120)
-		PolishV5._style_button(b, COL_SECONDARY, 44, 120.0)
+		b.custom_minimum_size = Vector2(210, 144)
+		PolishV5._style_button(b, COL_SECONDARY, 48, 144.0)
 		return b
 
 	func open() -> void:
@@ -937,11 +1001,22 @@ class SettingsPanel extends Control:
 		_set_toggle(_flash_btn, bool(_state["reduce_flash"]), "Reduce Flash: ON" if bool(_state["reduce_flash"]) else "Reduce Flash: OFF")
 		_set_toggle(_speed1_btn, float(_state["speed"]) < 1.5, "1x")
 		_set_toggle(_speed2_btn, float(_state["speed"]) >= 1.5, "2x")
+		_set_toggle(_auto_battle_btn, bool(_state["auto_battle"]), "Auto-Battle: ON" if bool(_state["auto_battle"]) else "Auto-Battle: OFF")
+		_set_toggle(_confirm_quit_btn, bool(_state["confirm_quit"]), "Confirm Before Quit: ON" if bool(_state["confirm_quit"]) else "Confirm Before Quit: OFF")
+		var oh := str(_state["one_hand"])
+		_one_hand_btn.text = "One-Hand: Left" if oh == "left" else ("One-Hand: Right" if oh == "right" else "One-Hand: Off")
+		PolishV5._style_button(_one_hand_btn, COL_PRIMARY if oh != "off" else COL_SECONDARY, 44, 144.0)
+		var ori := str(_state["orientation"])
+		_orientation_btn.text = "Orientation: Landscape" if ori == "landscape" else ("Orientation: Auto" if ori == "auto" else "Orientation: Portrait")
+		PolishV5._style_button(_orientation_btn, COL_SECONDARY, 44, 144.0)
+		_replay_tutorial_btn.text = "Replay Tutorial"
+		PolishV5._style_button(_replay_tutorial_btn, COL_SECONDARY, 44, 144.0)
 
 	func _set_toggle(b: Button, on: bool, text: String) -> void:
 		b.set_pressed_no_signal(on)
 		b.text = text
-		PolishV5._style_button(b, COL_PRIMARY if on else COL_SECONDARY, 40 if b.custom_minimum_size.x < 170.0 else 44, 120.0)
+		var font_size := 48 if b.name in ["Speed1Button", "Speed2Button"] else 44
+		PolishV5._style_button(b, COL_PRIMARY if on else COL_SECONDARY, font_size, 144.0)
 
 	func _apply_change(key: String, value: Variant) -> void:
 		_state[key] = value
@@ -986,7 +1061,7 @@ static func back_action(context: String) -> String:
 	match context.strip_edges().to_lower():
 		"battle":
 			return ACTION_OPEN_PAUSE
-		"pause", "settings", "shop", "map", "hero", "story":
+		"pause", "settings", "shop", "map", "hero", "story", "quests", "modes", "custom", "levelup", "tutorial":
 			return ACTION_CLOSE_PANEL
 		"result":
 			return ACTION_GO_TITLE
@@ -995,15 +1070,27 @@ static func back_action(context: String) -> String:
 
 
 ## Derives the topmost context from visibility flags, in stacking order
-## settings > pause > shop > hero > map > result > story > title >
-## battle. Flags (all optional bools): settings_open, pause_open,
-## shop_open, hero_open, map_open, result_open, story_open, title_open,
-## in_battle. With nothing open: "battle" if in_battle else "title".
+## settings > pause > tutorial > quests/modes/custom/levelup > shop >
+## hero > map > result > story > title > battle. Flags (all optional
+## bools): settings_open, pause_open, tutorial_open, quest_open,
+## modes_open, custom_open, levelup_open, shop_open, hero_open,
+## map_open, result_open, story_open, title_open, in_battle. With
+## nothing open: "battle" if in_battle else "title".
 static func context_from_visibility(flags: Dictionary) -> String:
 	if bool(flags.get("settings_open", false)):
 		return "settings"
 	if bool(flags.get("pause_open", false)):
 		return "pause"
+	if bool(flags.get("tutorial_open", false)):
+		return "tutorial"
+	if bool(flags.get("quest_open", false)):
+		return "quests"
+	if bool(flags.get("modes_open", false)):
+		return "modes"
+	if bool(flags.get("custom_open", false)):
+		return "custom"
+	if bool(flags.get("levelup_open", false)):
+		return "levelup"
 	if bool(flags.get("shop_open", false)):
 		return "shop"
 	if bool(flags.get("hero_open", false)):
@@ -1053,8 +1140,8 @@ static func _style_button(b: Button, bg: Color, font_size: int, min_height: floa
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.set_corner_radius_all(14)
-	sb.content_margin_top = 22
-	sb.content_margin_bottom = 22
+	sb.content_margin_top = 28
+	sb.content_margin_bottom = 28
 	sb.content_margin_left = 24
 	sb.content_margin_right = 24
 	sb.shadow_size = 6
@@ -1064,12 +1151,20 @@ static func _style_button(b: Button, bg: Color, font_size: int, min_height: floa
 	var hover := sb.duplicate() as StyleBoxFlat
 	hover.bg_color = bg.lightened(0.15)
 	b.add_theme_stylebox_override("hover", hover)
-	b.add_theme_stylebox_override("pressed", hover)
+	var pressed := sb.duplicate() as StyleBoxFlat
+	pressed.bg_color = bg.darkened(0.12)
+	b.add_theme_stylebox_override("pressed", pressed)
+	var focus := sb.duplicate() as StyleBoxFlat
+	focus.border_color = Color(1.0, 0.85, 0.3)
+	focus.set_border_width_all(4)
+	b.add_theme_stylebox_override("focus", focus)
 	var dis := sb.duplicate() as StyleBoxFlat
 	dis.bg_color = bg.darkened(0.4)
 	b.add_theme_stylebox_override("disabled", dis)
 	b.add_theme_color_override("font_color", Color.WHITE)
 	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.55))
+	b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	b.add_theme_constant_override("outline_size", 6)
 	b.add_theme_font_size_override("font_size", font_size)
 	if b.custom_minimum_size.y < min_height:
 		b.custom_minimum_size.y = min_height
@@ -1079,12 +1174,14 @@ static func _style_slider(slider: HSlider) -> void:
 	var track := StyleBoxFlat.new()
 	track.bg_color = Color(0.08, 0.08, 0.1, 0.9)
 	track.set_corner_radius_all(8)
-	track.content_margin_top = 10
-	track.content_margin_bottom = 10
+	track.content_margin_top = 14
+	track.content_margin_bottom = 14
 	slider.add_theme_stylebox_override("slider", track)
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = COL_PRIMARY
 	fill.set_corner_radius_all(8)
+	fill.content_margin_top = 14
+	fill.content_margin_bottom = 14
 	slider.add_theme_stylebox_override("grabber_area", fill)
 	var fill_hi := fill.duplicate() as StyleBoxFlat
 	fill_hi.bg_color = COL_TITLE

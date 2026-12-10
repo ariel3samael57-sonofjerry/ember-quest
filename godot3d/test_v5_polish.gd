@@ -282,7 +282,7 @@ func _test_settings_state() -> void:
 	check_eq(merged["high_contrast"], true, "settings: merge keeps a11y contrast")
 	check_eq(merged["text_size"], "large", "settings: merge keeps a11y text")
 	var split := Polish.split_settings_state(merged)
-	check_eq(split["battle"], {"muted": true, "speed": 2.0, "music_vol": 0.5, "sfx_vol": 0.25}, "settings: split battle dict key-exact")
+	check_eq(split["battle"], {"muted": true, "speed": 2.0, "music_vol": 0.5, "sfx_vol": 0.25, "one_hand": "off", "orientation": "portrait", "auto_battle": false, "confirm_quit": false}, "settings: split battle dict key-exact (v6 keys)")
 	check_eq(split["accessibility"], {"high_contrast": true, "text_size": "large", "reduce_flash": true}, "settings: split a11y dict key-exact")
 
 

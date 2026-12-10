@@ -132,7 +132,7 @@ func apply_to_theme(theme: Theme) -> void:
 	var scale := text_scale()
 	theme.default_font_size = int(round(32.0 * scale))
 	theme.set_font_size("font_size", "Label", int(round(32.0 * scale)))
-	theme.set_font_size("font_size", "Button", int(round(40.0 * scale)))
+	theme.set_font_size("font_size", "Button", int(round(52.0 * scale)))
 	theme.set_font_size("normal_font_size", "RichTextLabel", int(round(32.0 * scale)))
 
 	var text_col := Color.WHITE if high_contrast else Color(0.92, 0.95, 0.92)
@@ -252,10 +252,22 @@ func _apply_to_control(c: Control) -> bool:
 		c.add_theme_color_override("font_outline_color", Color.BLACK)
 		c.add_theme_constant_override("outline_size", 8)
 		changed = true
+	elif not high_contrast and c is Button:
+		# v6: buttons keep a readability outline in normal mode too.
+		c.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+		c.add_theme_constant_override("outline_size", 6)
+		changed = true
 	elif not high_contrast and c.has_theme_constant_override("outline_size"):
 		c.remove_theme_constant_override("outline_size")
 		c.remove_theme_color_override("font_outline_color")
 		changed = true
+	# v6: large text also grows touch targets (base stashed, never compounds).
+	if c is Button or c is HSlider or c is LineEdit:
+		if c.custom_minimum_size.y > 0.0:
+			if not c.has_meta("a11y_base_min_h"):
+				c.set_meta("a11y_base_min_h", c.custom_minimum_size.y)
+			c.custom_minimum_size.y = float(c.get_meta("a11y_base_min_h")) * scale
+			changed = true
 	# Styleboxes: panels, buttons, bars.
 	for sb_name in ["panel", "normal", "hover", "pressed", "disabled", "background", "fill"]:
 		if c.has_theme_stylebox_override(sb_name):

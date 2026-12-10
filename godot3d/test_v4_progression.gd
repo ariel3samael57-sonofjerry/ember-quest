@@ -446,7 +446,7 @@ func _test_map_ui() -> void:
 	check(not frost_btn.disabled, "map UI: locked node tappable (opens lock preview)")
 	check(frost_btn.text.contains("LOCKED"), "map UI: locked node labeled")
 	check(frost_btn.text.contains("Defeat the Whispering boss"), "map UI: locked node shows unlock hint")
-	check_eq(glade_btn.custom_minimum_size.y, 178.0, "map UI: node touch height 178")
+	check_eq(glade_btn.custom_minimum_size.y, 216.0, "map UI: node touch height 216")
 	check(_find_named(map, "Medallion_glade") != null, "map UI: area medallion exists")
 	check((_find_named(map, "BossBadge_glade") as Label).text == "✓", "map UI: cleared boss badge is a check")
 	check((_find_named(map, "BossBadge_caves") as Label).text == "BOSS", "map UI: uncleared boss badge shown")

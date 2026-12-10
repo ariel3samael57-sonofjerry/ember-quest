@@ -90,7 +90,7 @@ const COL_PANEL := Color(0.05, 0.08, 0.07, 0.97)
 const COL_TITLE := Color(1.0, 0.62, 0.1)
 const COL_GOLD := Color(1.0, 0.85, 0.3)
 const COL_ACCENT := Color(0.85, 0.45, 0.08)
-const SWATCH_SIZE := 96.0 # >= 64dp touch target, matches title nav scale
+const SWATCH_SIZE := 118.0 # v6 UX: larger touch target (6*118+5*12=768 fits 860 panel)
 
 
 # ---------------------------------------------------------------------------
@@ -341,19 +341,19 @@ static func build_customization_panel(parent: Control, current: Dictionary, on_c
 	box.add_theme_constant_override("separation", 12)
 	panel.add_child(box)
 
-	var title := _label("HERO CUSTOMIZATION", 44, COL_TITLE)
+	var title := _label("HERO CUSTOMIZATION", 52, COL_TITLE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
 	# --- Name ---
-	box.add_child(_label("Hero name", 34, COL_GOLD))
+	box.add_child(_label("Hero name", 40, COL_GOLD))
 	var name_edit := LineEdit.new()
 	name_edit.name = "CustomNameEdit"
 	name_edit.max_length = NAME_MAX_LENGTH
 	name_edit.placeholder_text = DEFAULT_NAME
 	name_edit.text = String(state["hero_name"])
-	name_edit.custom_minimum_size = Vector2(0, SWATCH_SIZE)
-	name_edit.add_theme_font_size_override("font_size", 40)
+	name_edit.custom_minimum_size = Vector2(0, 140)
+	name_edit.add_theme_font_size_override("font_size", 46)
 	name_edit.add_theme_color_override("font_color", Color.WHITE)
 	name_edit.add_theme_color_override("font_placeholder_color", Color(1, 1, 1, 0.45))
 	var edit_sb := StyleBoxFlat.new()
@@ -372,13 +372,13 @@ static func build_customization_panel(parent: Control, current: Dictionary, on_c
 	# --- Cape swatches ---
 	var cape_head := HBoxContainer.new()
 	cape_head.add_theme_constant_override("separation", 12)
-	cape_head.add_child(_label("Cape color", 34, COL_GOLD))
-	var cape_name_label := _label(cape_name(int(state["cape"])), 34, Color.WHITE)
+	cape_head.add_child(_label("Cape color", 40, COL_GOLD))
+	var cape_name_label := _label(cape_name(int(state["cape"])), 40, Color.WHITE)
 	cape_name_label.name = "CapeColorName"
 	cape_head.add_child(cape_name_label)
 	box.add_child(cape_head)
 	var cape_row := HBoxContainer.new()
-	cape_row.add_theme_constant_override("separation", 10)
+	cape_row.add_theme_constant_override("separation", 12)
 	box.add_child(cape_row)
 	for i in CAPE_COLORS.size():
 		var swatch := Button.new()
@@ -399,13 +399,13 @@ static func build_customization_panel(parent: Control, current: Dictionary, on_c
 	# --- Plume swatches ---
 	var plume_head := HBoxContainer.new()
 	plume_head.add_theme_constant_override("separation", 12)
-	plume_head.add_child(_label("Plume color", 34, COL_GOLD))
-	var plume_name_label := _label(plume_name(int(state["plume"])), 34, Color.WHITE)
+	plume_head.add_child(_label("Plume color", 40, COL_GOLD))
+	var plume_name_label := _label(plume_name(int(state["plume"])), 40, Color.WHITE)
 	plume_name_label.name = "PlumeColorName"
 	plume_head.add_child(plume_name_label)
 	box.add_child(plume_head)
 	var plume_row := HBoxContainer.new()
-	plume_row.add_theme_constant_override("separation", 10)
+	plume_row.add_theme_constant_override("separation", 12)
 	box.add_child(plume_row)
 	for i in PLUME_COLORS.size():
 		var swatch := Button.new()
@@ -428,19 +428,19 @@ static func build_customization_panel(parent: Control, current: Dictionary, on_c
 	preview_row.add_theme_constant_override("separation", 12)
 	var cape_preview := Panel.new()
 	cape_preview.name = "CapePreview"
-	cape_preview.custom_minimum_size = Vector2(64, 64)
+	cape_preview.custom_minimum_size = Vector2(88, 88)
 	preview_row.add_child(cape_preview)
 	var plume_preview := Panel.new()
 	plume_preview.name = "PlumePreview"
-	plume_preview.custom_minimum_size = Vector2(64, 64)
+	plume_preview.custom_minimum_size = Vector2(88, 88)
 	preview_row.add_child(plume_preview)
-	var preview_label := _label("", 32, Color(1, 1, 1, 0.85))
+	var preview_label := _label("", 36, Color(1, 1, 1, 0.85))
 	preview_label.name = "CustomPreview"
 	preview_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	preview_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preview_row.add_child(preview_label)
 	box.add_child(preview_row)
-	var note := _label("Changes apply to your hero in battle right away.", 28, Color(1, 1, 1, 0.55))
+	var note := _label("Changes apply to your hero in battle right away.", 32, Color(1, 1, 1, 0.55))
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(note)
 
@@ -532,10 +532,19 @@ static func _style_swatch(b: Button, color: Color, selected: bool) -> void:
 	var hover := sb.duplicate() as StyleBoxFlat
 	hover.bg_color = color.lightened(0.15)
 	b.add_theme_stylebox_override("hover", hover)
-	b.add_theme_stylebox_override("pressed", hover)
+	var pressed := sb.duplicate() as StyleBoxFlat
+	pressed.bg_color = color.darkened(0.12)
+	b.add_theme_stylebox_override("pressed", pressed)
+	var focus := sb.duplicate() as StyleBoxFlat
+	focus.border_color = Color(1.0, 0.85, 0.3)
+	focus.set_border_width_all(6)
+	b.add_theme_stylebox_override("focus", focus)
 	b.text = "✓" if selected else ""
 	b.add_theme_color_override("font_color", Color.WHITE)
-	b.add_theme_font_size_override("font_size", 40)
+	b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	b.add_theme_constant_override("outline_size", 6)
+	b.add_theme_font_size_override("font_size", 48)
+	b.custom_minimum_size.y = maxf(b.custom_minimum_size.y, 144.0)
 
 
 static func _label(text: String, size: int, color: Color) -> Label:

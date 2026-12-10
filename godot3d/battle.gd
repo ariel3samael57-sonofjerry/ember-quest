@@ -151,8 +151,8 @@ var enemy_home := ENEMY_POS
 var hero_blob: MeshInstance3D
 var enemy_blob: MeshInstance3D
 var camera: Camera3D
-var cam_base_pos := Vector3(0.0, 2.1, 8.3)
-var cam_look := Vector3(0.0, 0.92, 0.0)
+var cam_base_pos := Vector3(0.0, 2.55, 9.6)
+var cam_look := Vector3(0.0, 0.15, 0.0)
 var shake_amp := 0.0
 var wolf_skel: Skeleton3D
 var wolf_tail_bones: Array[int] = []
@@ -275,6 +275,36 @@ var _mode_note := ""
 var _heartbeat_acc := 0.0
 var _last_enemy_id := ""
 
+# v6 UX state
+var one_hand := "off"
+var orientation := "portrait"
+var auto_battle := false
+var confirm_quit := false
+var tutorial_done := false
+var tooltips_seen: Dictionary = {}
+var visited_screens: Dictionary = {}
+var tutorial: UxV6.Tutorial
+var intent_label: Label
+var status_row: HBoxContainer
+var preview_label: Label
+var tutorial_bar: PanelContainer
+var tutorial_prompt: Label
+var tutorial_progress: Label
+var toast_panel: PanelContainer
+var toast_label: Label
+var tooltip_panel: PanelContainer
+var quit_confirm: PanelContainer
+var grid_row: HBoxContainer
+var action_grid: GridContainer
+var grid_spacer_l: Control
+var grid_spacer_r: Control
+var auto_button: Button
+var _auto_acc := 0.0
+var _hold_key := ""
+var _hold_t := 0.0
+var _landscape := false
+var _tutorial_highlight_tween: Tween
+
 func _ready() -> void:
 	rng.randomize()
 	get_tree().quit_on_go_back = false # v5: back button handled in-game
@@ -300,6 +330,11 @@ func _ready() -> void:
 	_build_particles()
 	_warm_particles()
 	_build_ui()
+	tutorial = UxV6.Tutorial.new()
+	_apply_orientation()
+	_apply_one_hand()
+	get_viewport().size_changed.connect(_apply_responsive_layout)
+	_apply_responsive_layout()
 	_start_idle(hero_node, hero_anim, true)
 	_show_title()
 	music_v5.play_title()
@@ -350,6 +385,14 @@ func _load_settings() -> void:
 		speed_mult = clampf(float(parsed.get("speed", 1.0)), 1.0, 2.0)
 		music_vol = clampf(float(parsed.get("music_vol", 0.8)), 0.0, 1.0)
 		sfx_vol = clampf(float(parsed.get("sfx_vol", 0.9)), 0.0, 1.0)
+		var ux := UxV6.normalize_ux_settings(parsed)
+		one_hand = String(ux["one_hand"])
+		orientation = String(ux["orientation"])
+		auto_battle = bool(ux["auto_battle"])
+		confirm_quit = bool(ux["confirm_quit"])
+		tutorial_done = bool(ux["tutorial_done"])
+		tooltips_seen = ux["tooltips_seen"]
+		visited_screens = ux["visited"]
 	Engine.time_scale = speed_mult
 	AudioServer.set_bus_mute(0, muted)
 
@@ -357,7 +400,7 @@ func _load_settings() -> void:
 func _save_settings() -> void:
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"muted": muted, "speed": speed_mult, "music_vol": music_vol, "sfx_vol": sfx_vol}))
+		f.store_string(JSON.stringify({"muted": muted, "speed": speed_mult, "music_vol": music_vol, "sfx_vol": sfx_vol, "one_hand": one_hand, "orientation": orientation, "auto_battle": auto_battle, "confirm_quit": confirm_quit, "tutorial_done": tutorial_done, "tooltips_seen": tooltips_seen, "visited": visited_screens}))
 		f.close()
 
 
@@ -431,6 +474,11 @@ func _handle_back() -> void:
 		"story_open": (story_panel != null and is_instance_valid(story_panel) and story_panel.visible) or (ending_panel != null and is_instance_valid(ending_panel) and ending_panel.visible),
 		"hero_open": hero_screen != null and is_instance_valid(hero_screen) and hero_screen.visible,
 		"result_open": result_panel != null and is_instance_valid(result_panel) and result_panel.visible,
+		"quest_open": quest_panel != null and is_instance_valid(quest_panel) and quest_panel.visible,
+		"modes_open": modes_panel != null and is_instance_valid(modes_panel) and modes_panel.visible,
+		"custom_open": custom_panel != null and is_instance_valid(custom_panel) and custom_panel.visible,
+		"levelup_open": levelup_panel != null and is_instance_valid(levelup_panel) and levelup_panel.visible,
+		"tutorial_open": tutorial != null and tutorial.active,
 		"in_battle": battle_started and not logic.battle_over(),
 		"title_open": title_panel != null and is_instance_valid(title_panel),
 	}
@@ -444,8 +492,14 @@ func _handle_back() -> void:
 				settings_panel.visible = false
 			elif flags["pause_open"]:
 				pause_menu.close()
+			elif flags["tutorial_open"]:
+				_skip_tutorial()
 			elif flags["story_open"]:
 				_skip_story()
+			elif flags["quest_open"]:
+				_close_v5_panel(quest_panel)
+			elif flags["modes_open"]:
+				_close_v5_panel(modes_panel)
 			else:
 				_hide_screens()
 		PolishV5.ACTION_GO_TITLE:
@@ -454,7 +508,9 @@ func _handle_back() -> void:
 			_exit_mode()
 			_show_title()
 		_:
-			pass # title/unknown: never instant-exit
+			# v6: title root — confirm-before-quit if enabled, else stay.
+			if confirm_quit and ctx == "title":
+				_show_quit_confirm()
 
 # ---------------------------------------------------------------- audio (v3)
 var sfx3d_players: Array[AudioStreamPlayer3D] = []
@@ -639,6 +695,17 @@ func _quit_to_map() -> void:
 
 func _process(delta: float) -> void:
 	elapsed += delta
+	# v6: hold-to-preview + auto-battle.
+	if _hold_key != "":
+		_hold_t += delta
+		if _hold_t >= 0.35:
+			_show_preview(_hold_key)
+			_hold_key = ""
+	if auto_battle and battle_started and not busy and not buttons_locked and logic and not logic.battle_over() and not get_tree().paused and not (tutorial and tutorial.active) and not (result_panel and is_instance_valid(result_panel) and result_panel.visible):
+		_auto_acc += delta
+		if _auto_acc >= 0.7:
+			_auto_acc = 0.0
+			_on_action(UxV6.auto_action(logic.hero_hp(), logic.hero_max_hp(), logic.hero_potions(), logic.can_use_fireburst()))
 	if camera:
 		var t := elapsed
 		var shake := Vector3.ZERO
@@ -2197,35 +2264,57 @@ func _camera_punch() -> void:
 func _style_btn(b: Button, bg: Color) -> void:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
-	sb.corner_radius_top_left = 14
-	sb.corner_radius_top_right = 14
-	sb.corner_radius_bottom_left = 14
-	sb.corner_radius_bottom_right = 14
-	sb.content_margin_top = 22
-	sb.content_margin_bottom = 22
-	sb.shadow_size = 6
-	sb.shadow_color = Color(0, 0, 0, 0.45)
-	sb.shadow_offset = Vector2(0, 3)
-	b.custom_minimum_size = Vector2(0, 178)
+	sb.set_corner_radius_all(18)
+	sb.content_margin_top = 28
+	sb.content_margin_bottom = 28
+	sb.content_margin_left = 20
+	sb.content_margin_right = 20
+	sb.shadow_size = 8
+	sb.shadow_color = Color(0, 0, 0, 0.5)
+	sb.shadow_offset = Vector2(0, 4)
+	b.custom_minimum_size = Vector2(0, UxV6.BATTLE_BTN_H)
 	b.add_theme_stylebox_override("normal", sb)
-	var sb2 := sb.duplicate() as StyleBoxFlat
-	sb2.bg_color = bg.lightened(0.15)
-	b.add_theme_stylebox_override("hover", sb2)
-	b.add_theme_stylebox_override("pressed", sb2)
+	var sbh := sb.duplicate() as StyleBoxFlat
+	sbh.bg_color = bg.lightened(0.15)
+	b.add_theme_stylebox_override("hover", sbh)
+	var sbp := sb.duplicate() as StyleBoxFlat
+	sbp.bg_color = bg.darkened(0.12)
+	b.add_theme_stylebox_override("pressed", sbp)
 	var sbd := sb.duplicate() as StyleBoxFlat
 	sbd.bg_color = bg.darkened(0.45)
 	b.add_theme_stylebox_override("disabled", sbd)
+	var sbf := sb.duplicate() as StyleBoxFlat
+	sbf.border_color = Color(1.0, 0.85, 0.3)
+	sbf.set_border_width_all(4)
+	b.add_theme_stylebox_override("focus", sbf)
 	b.add_theme_color_override("font_color", Color.WHITE)
-	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.55))
-	b.add_theme_font_size_override("font_size", 46)
+	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.6))
+	b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	b.add_theme_constant_override("outline_size", 6)
+	b.add_theme_font_size_override("font_size", UxV6.BATTLE_BTN_FONT)
 	b.resized.connect(func() -> void: b.pivot_offset = b.size * 0.5)
+	_wire_press_feedback(b)
+
+
+## v6: press scale feedback on every styled button (wired once).
+func _wire_press_feedback(b: Button) -> void:
+	if b.has_meta("v6_press_wired"):
+		return
+	b.set_meta("v6_press_wired", true)
+	b.button_down.connect(func() -> void:
+		b.pivot_offset = b.size * 0.5
+		var tw := b.create_tween()
+		tw.tween_property(b, "scale", Vector2.ONE * 0.94, 0.05))
+	b.button_up.connect(func() -> void:
+		var tw := b.create_tween()
+		tw.tween_property(b, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
 
 func _hp_bar(color: Color) -> ProgressBar:
 	var bar := ProgressBar.new()
 	bar.min_value = 0
 	bar.max_value = 100
 	bar.value = 100
-	bar.custom_minimum_size = Vector2(0, 46)
+	bar.custom_minimum_size = Vector2(0, 56)
 	bar.show_percentage = false
 	var bg := StyleBoxFlat.new()
 	bg.bg_color = Color(0.08, 0.08, 0.1, 0.85)
@@ -2246,13 +2335,25 @@ func _hp_bar(color: Color) -> ProgressBar:
 func _hp_stack(color: Color) -> Array:
 	# Ghost (white trailing) bar behind the real bar.
 	var holder := Control.new()
-	holder.custom_minimum_size = Vector2(0, 46)
+	holder.custom_minimum_size = Vector2(0, 56)
 	var ghost := _hp_bar(Color(0.95, 0.95, 0.95, 0.9))
 	ghost.set_anchors_preset(Control.PRESET_FULL_RECT)
 	holder.add_child(ghost)
 	var bar := _hp_bar(color)
 	bar.set_anchors_preset(Control.PRESET_FULL_RECT)
 	holder.add_child(bar)
+	# v6: segment ticks every 25%.
+	for frac in UxV6.hp_tick_fractions():
+		var tick := ColorRect.new()
+		tick.color = Color(0, 0, 0, 0.55)
+		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tick.anchor_left = frac
+		tick.anchor_right = frac
+		tick.anchor_top = 0.0
+		tick.anchor_bottom = 1.0
+		tick.offset_left = -2
+		tick.offset_right = 2
+		holder.add_child(tick)
 	return [holder, bar, ghost]
 
 func _set_hp(bar: ProgressBar, ghost: ProgressBar, value: int, maxv: int) -> void:
@@ -2300,46 +2401,48 @@ func _build_ui() -> void:
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 18)
-	margin.add_theme_constant_override("margin_right", 18)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 36)
 	ui_layer.add_child(margin)
 	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 10)
+	root.add_theme_constant_override("separation", 12)
 	margin.add_child(root)
 	ui_root = root
 
 	var top := HBoxContainer.new()
 	var title := Label.new()
 	title.text = "EMBER QUEST"
-	title.add_theme_font_size_override("font_size", 44)
+	title.add_theme_font_size_override("font_size", 50)
 	title.add_theme_color_override("font_color", Color(1.0, 0.62, 0.1))
 	top.add_child(title)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(spacer)
 	gold_label = Label.new()
-	gold_label.add_theme_font_size_override("font_size", 34)
+	gold_label.add_theme_font_size_override("font_size", 40)
 	gold_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+	gold_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	gold_label.add_theme_constant_override("outline_size", 6)
 	top.add_child(gold_label)
 	root.add_child(top)
 
 	# v3 top bar: area switch, battle speed, sound mute + combo counter.
 	var bar2 := HBoxContainer.new()
-	bar2.add_theme_constant_override("separation", 10)
+	bar2.add_theme_constant_override("separation", 14)
 	var area_btn := Button.new()
 	area_btn.text = "Area: Glade"
-	area_btn.add_theme_font_size_override("font_size", 28)
-	area_btn.custom_minimum_size = Vector2(0, 64)
+	area_btn.add_theme_font_size_override("font_size", 36)
+	area_btn.custom_minimum_size = Vector2(0, UxV6.TOP_BTN_H)
 	area_btn.pressed.connect(func() -> void:
 		_sfx("ui_confirm", -5.0)
 		_cycle_area(area_btn))
 	bar2.add_child(area_btn)
 	var speed_btn := Button.new()
 	speed_btn.text = "Speed 1x"
-	speed_btn.add_theme_font_size_override("font_size", 28)
-	speed_btn.custom_minimum_size = Vector2(0, 64)
+	speed_btn.add_theme_font_size_override("font_size", 36)
+	speed_btn.custom_minimum_size = Vector2(0, UxV6.TOP_BTN_H)
 	speed_btn.pressed.connect(func() -> void:
 		speed_mult = 2.0 if speed_mult < 1.5 else 1.0
 		Engine.time_scale = speed_mult
@@ -2349,20 +2452,32 @@ func _build_ui() -> void:
 	bar2.add_child(speed_btn)
 	var sound_btn := Button.new()
 	sound_btn.text = "Sound OFF" if muted else "Sound ON"
-	sound_btn.add_theme_font_size_override("font_size", 28)
-	sound_btn.custom_minimum_size = Vector2(0, 64)
+	sound_btn.add_theme_font_size_override("font_size", 36)
+	sound_btn.custom_minimum_size = Vector2(0, UxV6.TOP_BTN_H)
 	sound_btn.pressed.connect(func() -> void:
 		_set_muted(not muted)
 		sound_btn.text = "Sound OFF" if muted else "Sound ON"
 		if not muted:
 			_sfx("ui_confirm", -5.0))
 	bar2.add_child(sound_btn)
+	auto_button = Button.new()
+	auto_button.text = "Auto: ON" if auto_battle else "Auto: OFF"
+	auto_button.add_theme_font_size_override("font_size", 36)
+	auto_button.custom_minimum_size = Vector2(0, UxV6.TOP_BTN_H)
+	auto_button.pressed.connect(func() -> void:
+		auto_battle = not auto_battle
+		_auto_acc = 0.0
+		auto_button.text = "Auto: ON" if auto_battle else "Auto: OFF"
+		_save_settings()
+		_sfx("click", -5.0)
+		_toast("Auto-battle ON — your hero fights on their own." if auto_battle else "Auto-battle OFF — you are in control."))
+	bar2.add_child(auto_button)
 	var bar_spacer := Control.new()
 	bar_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar2.add_child(bar_spacer)
 	combo_label = Label.new()
 	combo_label.text = ""
-	combo_label.add_theme_font_size_override("font_size", 40)
+	combo_label.add_theme_font_size_override("font_size", 46)
 	combo_label.add_theme_color_override("font_color", Color(1.0, 0.72, 0.2))
 	combo_label.modulate.a = 0.0
 	bar2.add_child(combo_label)
@@ -2376,25 +2491,27 @@ func _build_ui() -> void:
 	plate.alignment = BoxContainer.ALIGNMENT_CENTER
 	plate.add_theme_constant_override("separation", 14)
 	var medallion := Panel.new()
-	medallion.custom_minimum_size = Vector2(84, 84)
+	medallion.custom_minimum_size = Vector2(96, 96)
 	var msb := StyleBoxFlat.new()
 	msb.bg_color = Color(0.16, 0.3, 0.18)
 	msb.border_color = Color(1.0, 0.75, 0.3)
 	msb.set_border_width_all(4)
-	msb.set_corner_radius_all(42)
+	msb.set_corner_radius_all(48)
 	msb.shadow_size = 5
 	msb.shadow_color = Color(0, 0, 0, 0.45)
 	medallion.add_theme_stylebox_override("panel", msb)
 	medallion_label = Label.new()
 	medallion_label.text = "S"
-	medallion_label.add_theme_font_size_override("font_size", 48)
+	medallion_label.add_theme_font_size_override("font_size", 56)
 	medallion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	medallion_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	medallion_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	medallion.add_child(medallion_label)
 	plate.add_child(medallion)
 	enemy_name_label = Label.new()
-	enemy_name_label.add_theme_font_size_override("font_size", 46)
+	enemy_name_label.add_theme_font_size_override("font_size", 52)
+	enemy_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	enemy_name_label.add_theme_constant_override("outline_size", 6)
 	enemy_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	plate.add_child(enemy_name_label)
 	root.add_child(plate)
@@ -2406,8 +2523,24 @@ func _build_ui() -> void:
 	enemy_hp_ghost = estack[2]
 	enemy_hp_text = Label.new()
 	enemy_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	enemy_hp_text.add_theme_font_size_override("font_size", 32)
+	enemy_hp_text.add_theme_font_size_override("font_size", 38)
+	enemy_hp_text.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	enemy_hp_text.add_theme_constant_override("outline_size", 6)
 	root.add_child(enemy_hp_text)
+	# v6: enemy intent telegraph + status chips.
+	intent_label = Label.new()
+	intent_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	intent_label.add_theme_font_size_override("font_size", 40)
+	intent_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	intent_label.add_theme_constant_override("outline_size", 6)
+	intent_label.add_theme_color_override("font_color", Color(0.75, 0.88, 1.0))
+	intent_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	intent_label.add_theme_constant_override("outline_size", 6)
+	root.add_child(intent_label)
+	status_row = HBoxContainer.new()
+	status_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	status_row.add_theme_constant_override("separation", 10)
+	root.add_child(status_row)
 	# Enemy plate stays hidden until the first battle begins (title is clean).
 	plate.visible = false
 	enemy_hp_holder.visible = false
@@ -2415,13 +2548,13 @@ func _build_ui() -> void:
 
 	banner_label = Label.new()
 	banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	banner_label.add_theme_font_size_override("font_size", 54)
+	banner_label.add_theme_font_size_override("font_size", 60)
 	banner_label.add_theme_color_override("font_color", Color(1.0, 0.8, 0.25))
 	root.add_child(banner_label)
 
 	turn_label = Label.new()
 	turn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	turn_label.add_theme_font_size_override("font_size", 36)
+	turn_label.add_theme_font_size_override("font_size", 42)
 	turn_label.add_theme_color_override("font_color", Color(0.75, 0.88, 1.0))
 	turn_label.modulate.a = 0.0
 	root.add_child(turn_label)
@@ -2434,8 +2567,10 @@ func _build_ui() -> void:
 	log_label.bbcode_enabled = true
 	log_label.fit_content = true
 	log_label.scroll_active = false
-	log_label.add_theme_font_size_override("normal_font_size", 32)
-	log_label.custom_minimum_size = Vector2(0, 150)
+	log_label.add_theme_font_size_override("normal_font_size", 36)
+	log_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	log_label.add_theme_constant_override("outline_size", 8)
+	log_label.custom_minimum_size = Vector2(0, 190)
 	root.add_child(log_label)
 
 	var hstack := _hp_stack(Color(0.3, 0.85, 0.4))
@@ -2443,15 +2578,27 @@ func _build_ui() -> void:
 	hero_hp_bar = hstack[1]
 	hero_hp_ghost = hstack[2]
 	hero_hp_text = Label.new()
-	hero_hp_text.add_theme_font_size_override("font_size", 32)
-	root.add_child(hero_hp_text)
+	hero_hp_text.add_theme_font_size_override("font_size", 38)
+	hero_hp_text.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	hero_hp_text.add_theme_constant_override("outline_size", 10)
+	var hero_hp_panel := PanelContainer.new()
+	var hpsb := StyleBoxFlat.new()
+	hpsb.bg_color = Color(0.03, 0.05, 0.06, 0.72)
+	hpsb.set_corner_radius_all(10)
+	hpsb.content_margin_left = 14
+	hpsb.content_margin_right = 14
+	hpsb.content_margin_top = 6
+	hpsb.content_margin_bottom = 6
+	hero_hp_panel.add_theme_stylebox_override("panel", hpsb)
+	hero_hp_panel.add_child(hero_hp_text)
+	root.add_child(hero_hp_panel)
 
 	# v4: XP bar under hero HP.
 	var xp_spacer := Control.new()
 	xp_spacer.custom_minimum_size = Vector2(0, 8)
 	root.add_child(xp_spacer)
 	xp_bar = ProgressBar.new()
-	xp_bar.custom_minimum_size = Vector2(0, 22)
+	xp_bar.custom_minimum_size = Vector2(0, 28)
 	xp_bar.max_value = 100
 	xp_bar.value = 0
 	xp_bar.show_percentage = false
@@ -2465,8 +2612,10 @@ func _build_ui() -> void:
 	xp_bar.add_theme_stylebox_override("fill", xfill)
 	root.add_child(xp_bar)
 	xp_text = Label.new()
-	xp_text.add_theme_font_size_override("font_size", 24)
+	xp_text.add_theme_font_size_override("font_size", 32)
 	xp_text.add_theme_color_override("font_color", Color(0.75, 0.7, 1.0))
+	xp_text.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	xp_text.add_theme_constant_override("outline_size", 10)
 	root.add_child(xp_text)
 
 	# v4: inventory strip (tap potion/elixir = use).
@@ -2477,18 +2626,89 @@ func _build_ui() -> void:
 	inv_strip.use_elixir_requested.connect(_use_elixir)
 	root.add_child(inv_strip)
 
+	# v6: hold-to-preview line above the action grid.
+	preview_label = Label.new()
+	preview_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	preview_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	preview_label.add_theme_font_size_override("font_size", 36)
+	preview_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.6))
+	preview_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	preview_label.add_theme_constant_override("outline_size", 6)
+	preview_label.text = "Hold a button to preview its effect"
+	var preview_panel := PanelContainer.new()
+	var pvsb := StyleBoxFlat.new()
+	pvsb.bg_color = Color(0.03, 0.05, 0.06, 0.88)
+	pvsb.set_corner_radius_all(12)
+	pvsb.content_margin_left = 18
+	pvsb.content_margin_right = 18
+	pvsb.content_margin_top = 10
+	pvsb.content_margin_bottom = 10
+	preview_panel.add_theme_stylebox_override("panel", pvsb)
+	preview_panel.add_child(preview_label)
+	root.add_child(preview_panel)
+	# v6: guided tutorial bar (hidden unless the tutorial is running).
+	tutorial_bar = PanelContainer.new()
+	tutorial_bar.name = "TutorialBar"
+	var tsb := StyleBoxFlat.new()
+	tsb.bg_color = Color(0.05, 0.1, 0.14, 0.97)
+	tsb.border_color = Color(1.0, 0.85, 0.3)
+	tsb.set_border_width_all(3)
+	tsb.set_corner_radius_all(16)
+	tsb.content_margin_left = 24
+	tsb.content_margin_right = 24
+	tsb.content_margin_top = 16
+	tsb.content_margin_bottom = 16
+	tutorial_bar.add_theme_stylebox_override("panel", tsb)
+	var tvb := VBoxContainer.new()
+	tvb.add_theme_constant_override("separation", 10)
+	tutorial_bar.add_child(tvb)
+	tutorial_prompt = Label.new()
+	tutorial_prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tutorial_prompt.add_theme_font_size_override("font_size", 40)
+	tutorial_prompt.add_theme_color_override("font_color", Color.WHITE)
+	tvb.add_child(tutorial_prompt)
+	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 14)
+	tvb.add_child(trow)
+	tutorial_progress = Label.new()
+	tutorial_progress.add_theme_font_size_override("font_size", 34)
+	tutorial_progress.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	tutorial_progress.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tutorial_progress.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	trow.add_child(tutorial_progress)
+	var skip_btn := Button.new()
+	skip_btn.name = "TutorialSkip"
+	skip_btn.text = "Skip Tutorial"
+	skip_btn.add_theme_font_size_override("font_size", 36)
+	skip_btn.custom_minimum_size = Vector2(280, UxV6.TOP_BTN_H)
+	skip_btn.pressed.connect(func() -> void: _skip_tutorial())
+	trow.add_child(skip_btn)
+	tutorial_bar.visible = false
+	root.add_child(tutorial_bar)
+	# v6: action grid wrapped for one-hand anchoring.
+	grid_row = HBoxContainer.new()
+	grid_row.add_theme_constant_override("separation", 0)
+	root.add_child(grid_row)
+	grid_spacer_l = Control.new()
+	grid_spacer_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid_row.add_child(grid_spacer_l)
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 14)
-	grid.add_theme_constant_override("v_separation", 14)
-	root.add_child(grid)
+	grid.add_theme_constant_override("h_separation", 20)
+	grid.add_theme_constant_override("v_separation", 20)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid_row.add_child(grid)
+	action_grid = grid
+	grid_spacer_r = Control.new()
+	grid_spacer_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid_row.add_child(grid_spacer_r)
 	var defs := [
-		["attack", "Attack", Color(0.85, 0.45, 0.08)],
-		["quick", "Quick Strike", Color(0.3, 0.45, 0.75)],
-		["fireburst", "Fireburst", Color(0.8, 0.25, 0.12)],
-		["evade", "Evasive Roll", Color(0.35, 0.6, 0.45)],
-		["defend", "Defend", Color(0.4, 0.42, 0.55)],
-		["potion", "Potion", Color(0.55, 0.3, 0.6)],
+		["attack", "Attack", UxV6.COL_ATTACK],
+		["quick", "Quick Strike", UxV6.COL_QUICK],
+		["fireburst", "Fireburst", UxV6.COL_FIREBURST],
+		["evade", "Evasive Roll", UxV6.COL_EVADE],
+		["defend", "Defend", UxV6.COL_DEFEND],
+		["potion", "Potion", UxV6.COL_POTION],
 	]
 	for d in defs:
 		var b := Button.new()
@@ -2500,6 +2720,13 @@ func _build_ui() -> void:
 			_sfx("click", -6.0)
 			_pop_button(b)
 			_on_action(key))
+		b.button_down.connect(func() -> void:
+			_hold_key = key
+			_hold_t = 0.0)
+		b.button_up.connect(func() -> void:
+			if _hold_key == key:
+				_hold_key = "")
+		b.mouse_entered.connect(func() -> void: _show_preview(key))
 		# Cooldown sweep overlay (dark veil shrinking as cooldown drains).
 		var veil := ColorRect.new()
 		veil.color = Color(0, 0, 0, 0.34)
@@ -2552,12 +2779,12 @@ func _show_title() -> void:
 	title_panel.anchor_right = 0.5
 	title_panel.anchor_top = 0.5
 	title_panel.anchor_bottom = 0.5
-	title_panel.offset_left = -420
-	title_panel.offset_right = 420
-	title_panel.offset_top = -660
-	title_panel.offset_bottom = 660
+	title_panel.offset_left = -470
+	title_panel.offset_right = 470
+	title_panel.offset_top = -800
+	title_panel.offset_bottom = 800
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
+	vb.add_theme_constant_override("separation", 16)
 	var t := Label.new()
 	t.text = "EMBER QUEST"
 	t.add_theme_font_size_override("font_size", 72)
@@ -2568,29 +2795,29 @@ func _show_title() -> void:
 	title_glow_tween.tween_property(t, "modulate", Color(1.25, 1.15, 0.85), 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	title_glow_tween.tween_property(t, "modulate", Color(1.0, 0.82, 0.6), 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var s := Label.new()
-	s.text = "Godot 3D prototype v5"
-	s.add_theme_font_size_override("font_size", 26)
+	s.text = "Godot 3D prototype v6"
+	s.add_theme_font_size_override("font_size", 34)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(s)
 	_title_save_label = Label.new()
 	_title_save_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_save_label.add_theme_font_size_override("font_size", 26)
+	_title_save_label.add_theme_font_size_override("font_size", 34)
 	_title_save_label.add_theme_color_override("font_color", Color(0.8, 0.9, 0.8))
 	_refresh_title_save_label()
 	vb.add_child(_title_save_label)
 	_title_area_label = Label.new()
 	_title_area_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_area_label.add_theme_font_size_override("font_size", 30)
+	_title_area_label.add_theme_font_size_override("font_size", 38)
 	_title_area_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
 	vb.add_child(_title_area_label)
 	# v4: world map / shop / hero entry points.
 	var nav_row := HBoxContainer.new()
-	nav_row.add_theme_constant_override("separation", 10)
+	nav_row.add_theme_constant_override("separation", 14)
 	for spec in [["World Map", "map"], ["Shop", "shop"], ["Hero", "hero"]]:
 		var nb := Button.new()
-		nb.text = spec[0]
-		nb.add_theme_font_size_override("font_size", 30)
-		nb.custom_minimum_size = Vector2(0, 84)
+		nb.text = String(spec[0]) + ("  NEW" if not bool(visited_screens.get(String(spec[1]), false)) else "")
+		nb.add_theme_font_size_override("font_size", 38)
+		nb.custom_minimum_size = Vector2(0, UxV6.NAV_BTN_H)
 		nb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var which: String = spec[1]
 		nb.pressed.connect(func() -> void:
@@ -2604,12 +2831,12 @@ func _show_title() -> void:
 	vb.add_child(nav_row)
 	# v5: quests / modes / customize / settings entry points.
 	var nav2 := HBoxContainer.new()
-	nav2.add_theme_constant_override("separation", 10)
+	nav2.add_theme_constant_override("separation", 14)
 	for spec in [["Quests", "quests"], ["Modes", "modes"], ["Customize", "custom"], ["Settings", "settings"]]:
 		var nb2 := Button.new()
-		nb2.text = spec[0]
-		nb2.add_theme_font_size_override("font_size", 28)
-		nb2.custom_minimum_size = Vector2(0, 80)
+		nb2.text = String(spec[0]) + ("  NEW" if String(spec[1]) in UxV6.BADGE_SCREENS and not bool(visited_screens.get(String(spec[1]), false)) else "")
+		nb2.add_theme_font_size_override("font_size", 38)
+		nb2.custom_minimum_size = Vector2(0, UxV6.NAV_BTN_H)
 		nb2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var which2: String = spec[1]
 		nb2.pressed.connect(func() -> void:
@@ -2627,8 +2854,8 @@ func _show_title() -> void:
 	_refresh_title_area_label()
 	var start_btn := Button.new()
 	start_btn.text = "START BATTLE"
-	start_btn.add_theme_font_size_override("font_size", 40)
-	start_btn.custom_minimum_size = Vector2(0, 110)
+	start_btn.add_theme_font_size_override("font_size", 54)
+	start_btn.custom_minimum_size = Vector2(0, UxV6.START_BTN_H)
 	var ssb := StyleBoxFlat.new()
 	ssb.bg_color = Color(0.85, 0.45, 0.08)
 	ssb.set_corner_radius_all(14)
@@ -2658,16 +2885,16 @@ func _show_title() -> void:
 	# v5: accessibility/audio/speed consolidated into the Settings panel.
 	var settings_btn := Button.new()
 	settings_btn.text = "Settings (sound · display · speed)"
-	settings_btn.add_theme_font_size_override("font_size", 28)
-	settings_btn.custom_minimum_size = Vector2(0, 76)
+	settings_btn.add_theme_font_size_override("font_size", 36)
+	settings_btn.custom_minimum_size = Vector2(0, UxV6.NAV_BTN_H)
 	settings_btn.pressed.connect(func() -> void:
 		_sfx("click", -5.0)
 		_show_settings())
 	vb.add_child(settings_btn)
 	var reset_btn := Button.new()
 	reset_btn.text = "Reset save"
-	reset_btn.add_theme_font_size_override("font_size", 26)
-	reset_btn.custom_minimum_size = Vector2(0, 64)
+	reset_btn.add_theme_font_size_override("font_size", 34)
+	reset_btn.custom_minimum_size = Vector2(0, UxV6.TOP_BTN_H)
 	reset_btn.pressed.connect(func() -> void:
 		if not reset_armed:
 			reset_armed = true
@@ -2688,14 +2915,18 @@ func _show_title() -> void:
 		_sfx("ui_back", -4.0))
 	vb.add_child(reset_btn)
 	var ver := Label.new()
-	ver.text = "Prototype v5 — story · quests · modes · customize"
-	ver.add_theme_font_size_override("font_size", 22)
+	ver.text = "Prototype v6 — big buttons · tutorial · full UX"
+	ver.add_theme_font_size_override("font_size", 30)
 	ver.add_theme_color_override("font_color", Color(0.75, 0.78, 0.8))
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(ver)
 	var psb := StyleBoxFlat.new()
 	psb.bg_color = Color(0.05, 0.09, 0.07, 0.94)
 	psb.set_corner_radius_all(20)
+	psb.content_margin_left = 28
+	psb.content_margin_right = 28
+	psb.content_margin_top = 24
+	psb.content_margin_bottom = 24
 	psb.shadow_size = 10
 	psb.shadow_color = Color(0, 0, 0, 0.55)
 	psb.shadow_offset = Vector2(0, 4)
@@ -2774,8 +3005,8 @@ func _new_battle(boss: bool = false, staged: bool = false) -> void:
 		if n != hero_node and is_instance_valid(n):
 			n.queue_free()
 	lineup_nodes.clear()
-	cam_base_pos = Vector3(0.0, 2.1, 8.3)
-	cam_look = Vector3(0.0, 0.92, 0.0)
+	cam_base_pos = Vector3(0.0, 2.2, 7.8) if _landscape else Vector3(0.0, 2.55, 9.6)
+	cam_look = Vector3(0.0, 0.8, 0.0) if _landscape else Vector3(0.0, 0.15, 0.0)
 	if camera:
 		camera.fov = 48.0
 	if hero_inst:
@@ -2837,6 +3068,7 @@ func _new_battle(boss: bool = false, staged: bool = false) -> void:
 		shake_amp = 0.03 * a11y.shake_scale()
 	_show_turn("Your turn")
 	_set_buttons_enabled(true)
+	_maybe_start_tutorial()
 
 
 ## Boss intro: camera sweep from close-up, boss banner, ground shake.
@@ -2861,7 +3093,7 @@ func _boss_intro(ename: String) -> void:
 	_sfx("golem_slam", -4.0, 0.8)
 	var tw2 := create_tween()
 	tw2.tween_property(self, "cam_base_pos", home_cam, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-	tw2.parallel().tween_property(self, "cam_look", Vector3(0.0, 0.92, 0.0), 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	tw2.parallel().tween_property(self, "cam_look", Vector3(0.0, 0.8, 0.0) if _landscape else Vector3(0.0, 0.15, 0.0), 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	await tw2.finished
 	banner_label.text = ""
 
@@ -2929,10 +3161,52 @@ func _refresh_ui(reset_ghost: bool = false) -> void:
 			line = num_re.sub(line, "[color=%s]$1[/color]" % num_color, true)
 		bb += "[color=#ffffff%02x]%s[/color]\n" % [int(a * 255.0), line]
 	log_label.text = bb
-	(buttons["quick"] as Button).text = "Quick Strike" + _cd_suffix(logic.quick_cooldown())
-	(buttons["fireburst"] as Button).text = "Fireburst" + _cd_suffix(logic.fireburst_cooldown())
+	var pv_atk := UxV6.damage_preview("attack", logic.hero, logic.enemy, logic.critical_chance, logic.hero_chill_turns, logic.hero_shock_turns, logic.mode_crit_mult)
+	var pv_qk := UxV6.damage_preview("quick", logic.hero, logic.enemy, logic.critical_chance, logic.hero_chill_turns, logic.hero_shock_turns, logic.mode_crit_mult)
+	var pv_fb := UxV6.damage_preview("fireburst", logic.hero, logic.enemy, logic.critical_chance, logic.hero_chill_turns, logic.hero_shock_turns, logic.mode_crit_mult)
+	var pv_pot := UxV6.damage_preview("potion", logic.hero, logic.enemy, logic.critical_chance, logic.hero_chill_turns, logic.hero_shock_turns, logic.mode_crit_mult)
+	(buttons["attack"] as Button).text = "Attack\n%d dmg" % int(pv_atk["base"])
+	(buttons["quick"] as Button).text = "Quick Strike\n%d dmg" % int(pv_qk["base"]) + _cd_suffix(logic.quick_cooldown())
+	(buttons["fireburst"] as Button).text = "Fireburst\n%d dmg" % int(pv_fb["base"]) + _cd_suffix(logic.fireburst_cooldown())
 	(buttons["evade"] as Button).text = "Evasive Roll" + _cd_suffix(logic.evade_cooldown())
-	(buttons["potion"] as Button).text = "Potion (%d)" % logic.hero_potions()
+	if int(pv_pot["base"]) > 0:
+		(buttons["potion"] as Button).text = "Potion (%d)\n+%d HP" % [logic.hero_potions(), int(pv_pot["base"])]
+	elif logic.hero_potions() > 0:
+		(buttons["potion"] as Button).text = "Potion (%d)\nHP full" % logic.hero_potions()
+	else:
+		(buttons["potion"] as Button).text = "Potion (0)\nNone left"
+	# v6: intent telegraph + status chips.
+	if intent_label:
+		var intent := UxV6.enemy_intent(logic.enemy, logic.hero, logic.enemy_turn_count, logic.enemy_burn_turns)
+		var sev := int(intent.get("severity", 0))
+		intent_label.text = ("! " if sev >= 2 else "") + String(intent.get("text", ""))
+		intent_label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35) if sev >= 2 else (Color(1.0, 0.85, 0.35) if sev == 1 else Color(0.75, 0.88, 1.0)))
+		intent_label.visible = battle_started and not logic.battle_over()
+	if status_row:
+		for c in status_row.get_children():
+			c.queue_free()
+		var nova_next := bool(logic.enemy.get("is_boss", false)) and (logic.enemy_turn_count + 1) % GameLogic.BOSS_NOVA_PERIOD == 0
+		for chip in UxV6.status_chips(logic.enemy_burn_turns, logic.hero_chill_turns, logic.hero_shock_turns, logic.is_boss_enraged(), nova_next):
+			var pc := PanelContainer.new()
+			var csb := StyleBoxFlat.new()
+			csb.bg_color = Color(0.05, 0.08, 0.07, 0.95)
+			csb.border_color = chip["color"]
+			csb.set_border_width_all(3)
+			csb.set_corner_radius_all(12)
+			csb.content_margin_left = 16
+			csb.content_margin_right = 16
+			csb.content_margin_top = 8
+			csb.content_margin_bottom = 8
+			pc.add_theme_stylebox_override("panel", csb)
+			var cl := Label.new()
+			cl.text = String(chip["text"])
+			cl.add_theme_font_size_override("font_size", 32)
+			cl.add_theme_color_override("font_color", chip["color"])
+			pc.add_child(cl)
+			status_row.add_child(pc)
+		status_row.visible = status_row.get_child_count() > 0
+	_refresh_breadcrumbs()
+	_refresh_screen_breadcrumbs()
 	_update_cooldown_ui("quick", logic.quick_cooldown(), 2, logic.can_use_quick_strike())
 	_update_cooldown_ui("fireburst", logic.fireburst_cooldown(), 3, logic.can_use_fireburst())
 	_update_cooldown_ui("evade", logic.evade_cooldown(), 3, logic.can_use_evade())
@@ -3042,6 +3316,8 @@ func _hide_screens() -> void:
 	for s in [map_screen, shop_screen, hero_screen, quest_panel, modes_panel, custom_panel, story_panel, ending_panel]:
 		if s and is_instance_valid(s):
 			s.visible = false
+			if s.has_meta("dim"):
+				(s.get_meta("dim") as Control).visible = false
 	if settings_panel and is_instance_valid(settings_panel):
 		settings_panel.visible = false
 	if levelup_panel and is_instance_valid(levelup_panel):
@@ -3070,10 +3346,12 @@ func _show_map() -> void:
 	else:
 		map_screen.refresh(_prog_state())
 	map_screen.visible = true
-	BattleFx.fade_transition(map_screen, true)
+	_show_panel_fx(map_screen)
 	_sfx("click", -5.0)
 	if music_v5:
 		music_v5.play_map()
+	_attach_breadcrumb(map_screen)
+	_mark_visited("map")
 
 
 func _show_shop() -> void:
@@ -3107,8 +3385,10 @@ func _show_shop() -> void:
 	else:
 		shop_screen.refresh(_prog_state())
 	shop_screen.visible = true
-	BattleFx.fade_transition(shop_screen, true)
+	_show_panel_fx(shop_screen)
 	_sfx("click", -5.0)
+	_attach_breadcrumb(shop_screen)
+	_mark_visited("shop")
 	# v5: rotating area-aware merchant greeting.
 	story_state = StoryV5.note_shop_visit(story_state)
 	shop_screen.show_message("Merchant: \"%s\"" % StoryV5.merchant_line(_prog_id(logic.current_area), int(story_state.get("shop_visits", 1))))
@@ -3127,8 +3407,10 @@ func _show_hero() -> void:
 	else:
 		hero_screen.refresh(_prog_state())
 	hero_screen.visible = true
-	BattleFx.fade_transition(hero_screen, true)
+	_show_panel_fx(hero_screen)
 	_sfx("click", -5.0)
+	_attach_breadcrumb(hero_screen)
+	_mark_visited("hero")
 
 
 func _on_allocate(stat: String) -> void:
@@ -3159,16 +3441,16 @@ func _show_levelup_panel() -> void:
 		levelup_panel.anchor_right = 0.5
 		levelup_panel.anchor_top = 0.5
 		levelup_panel.anchor_bottom = 0.5
-		levelup_panel.offset_left = -430
-		levelup_panel.offset_right = 430
-		levelup_panel.offset_top = -460
-		levelup_panel.offset_bottom = 460
+		levelup_panel.offset_left = -470
+		levelup_panel.offset_right = 470
+		levelup_panel.offset_top = -560
+		levelup_panel.offset_bottom = 560
 		ui_layer.add_child(levelup_panel)
 		a11y.apply_to_control_tree(levelup_panel)
 	else:
 		map_screen.refresh_levelup(prog.unspent_points, logic.hero, prog.state_dict())
 	levelup_panel.visible = true
-	BattleFx.fade_transition(levelup_panel, true)
+	_show_panel_fx(levelup_panel)
 
 
 ## Victory tally / defeat retry panel (v4).
@@ -3179,10 +3461,10 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 		result_panel.anchor_right = 0.5
 		result_panel.anchor_top = 0.5
 		result_panel.anchor_bottom = 0.5
-		result_panel.offset_left = -400
-		result_panel.offset_right = 400
-		result_panel.offset_top = -430
-		result_panel.offset_bottom = 430
+		result_panel.offset_left = -460
+		result_panel.offset_right = 460
+		result_panel.offset_top = -680
+		result_panel.offset_bottom = 680
 		var psb := StyleBoxFlat.new()
 		psb.bg_color = Color(0.05, 0.08, 0.1, 0.96)
 		psb.border_color = Color(1.0, 0.75, 0.3)
@@ -3199,7 +3481,7 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 	result_panel.add_child(vb)
 	var title := Label.new()
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 60)
+	title.add_theme_font_size_override("font_size", 68)
 	if logic.victory():
 		title.text = "VICTORY!"
 		title.add_theme_color_override("font_color", Color(1.0, 0.8, 0.25))
@@ -3211,7 +3493,7 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 	var flavor := Label.new()
 	flavor.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	flavor.add_theme_font_size_override("font_size", 28)
+	flavor.add_theme_font_size_override("font_size", 34)
 	flavor.add_theme_color_override("font_color", Color(0.85, 0.9, 0.85))
 	flavor.text = StoryV5.victory_line(int(story_state.get("battles", 0))) if logic.victory() else StoryV5.defeat_line(int(story_state.get("battles", 0)))
 	vb.add_child(flavor)
@@ -3219,7 +3501,7 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 		var nl := Label.new()
 		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		nl.add_theme_font_size_override("font_size", 28)
+		nl.add_theme_font_size_override("font_size", 34)
 		nl.add_theme_color_override("font_color", Color(0.6, 1.0, 0.75))
 		nl.text = String(note)
 		vb.add_child(nl)
@@ -3227,7 +3509,7 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 		var ml := Label.new()
 		ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ml.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ml.add_theme_font_size_override("font_size", 30)
+		ml.add_theme_font_size_override("font_size", 36)
 		ml.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
 		ml.text = _mode_note
 		vb.add_child(ml)
@@ -3236,19 +3518,19 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 		var gem_gain := logic.hero_gems() - _pre_gems
 		var gold_lab := Label.new()
 		gold_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		gold_lab.add_theme_font_size_override("font_size", 40)
+		gold_lab.add_theme_font_size_override("font_size", 46)
 		gold_lab.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
 		vb.add_child(gold_lab)
 		BattleFx.count_up_label(gold_lab, _pre_gold, logic.hero_gold(), 0.8, "● Gold ")
 		var gain_lab := Label.new()
 		gain_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		gain_lab.add_theme_font_size_override("font_size", 32)
+		gain_lab.add_theme_font_size_override("font_size", 38)
 		gain_lab.text = "+%d gold   +%d gems%s" % [gold_gain, gem_gain, "   LEVEL UP!" if logic.hero_level() > _pre_level else ""]
 		vb.add_child(gain_lab)
 		if bool(boss_result.get("first_clear", false)):
 			var charm_lab := Label.new()
 			charm_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			charm_lab.add_theme_font_size_override("font_size", 34)
+			charm_lab.add_theme_font_size_override("font_size", 40)
 			charm_lab.add_theme_color_override("font_color", Color(0.6, 1.0, 0.75))
 			charm_lab.text = "★ First clear! %s ★\n%s" % [String(boss_result.get("charm_name", "")), String(boss_result.get("message", ""))]
 			charm_lab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -3257,57 +3539,75 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 		elif boss_mode and String(boss_result.get("message", "")) != "":
 			var msg_lab := Label.new()
 			msg_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			msg_lab.add_theme_font_size_override("font_size", 28)
+			msg_lab.add_theme_font_size_override("font_size", 34)
 			msg_lab.text = String(boss_result.get("message", ""))
 			msg_lab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			vb.add_child(msg_lab)
 	else:
 		var sub := Label.new()
 		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		sub.add_theme_font_size_override("font_size", 30)
+		sub.add_theme_font_size_override("font_size", 36)
 		sub.text = "The embers dim… rest and try again."
 		vb.add_child(sub)
-	var mk_btn := func(text: String, color: Color, fn: Callable) -> Button:
+	var btn_grid := GridContainer.new()
+	btn_grid.columns = 2
+	btn_grid.add_theme_constant_override("h_separation", 16)
+	btn_grid.add_theme_constant_override("v_separation", 16)
+	var mk_btn := func(text: String, color: Color, fn: Callable, primary: bool = false) -> Button:
 		var b := Button.new()
 		b.text = text
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_style_btn(b, color)
 		b.pressed.connect(fn)
-		vb.add_child(b)
+		if primary:
+			vb.add_child(b)
+		else:
+			btn_grid.add_child(b)
 		return b
 	if active_mode != "":
 		if _mode_run_active():
-			mk_btn.call(_mode_next_label(), Color(0.85, 0.45, 0.08), _on_next)
+			mk_btn.call(_mode_next_label(), UxV6.COL_PRIMARY, _on_next, true)
 		mk_btn.call("End Run", Color(0.35, 0.2, 0.14), func() -> void:
 			result_panel.visible = false
 			_exit_mode()
 			_show_modes())
 	elif logic.victory():
-		mk_btn.call("Next Foe", Color(0.85, 0.45, 0.08), _on_next)
+		mk_btn.call("Next Foe", UxV6.COL_PRIMARY, _on_next, true)
 		if int(logic.hero.get("total_victories", 0)) >= 3:
-			mk_btn.call("⚔ Challenge Boss", Color(0.55, 0.2, 0.55), func() -> void:
+			mk_btn.call("Challenge Boss", Color(0.48, 0.22, 0.55), func() -> void:
 				_sfx("ui_confirm", -4.0)
 				_start_boss_battle())
 	else:
-		mk_btn.call("Rest and Retry", Color(0.85, 0.45, 0.08), _on_next)
+		mk_btn.call("Rest and Retry", UxV6.COL_PRIMARY, _on_next, true)
 	if StoryV5.is_finale_complete(story_state) and not bool(story_state.get("ending_seen", false)):
-		mk_btn.call("★ The Ending ★", Color(0.75, 0.6, 0.15), func() -> void:
+		mk_btn.call("The Ending", Color(0.65, 0.5, 0.1), func() -> void:
 			result_panel.visible = false
 			_show_ending())
-	mk_btn.call("World Map", Color(0.3, 0.45, 0.75), func() -> void:
+	mk_btn.call("World Map", Color(0.22, 0.38, 0.72), func() -> void:
 		result_panel.visible = false
 		_show_map())
-	mk_btn.call("Shop", Color(0.35, 0.6, 0.45), func() -> void:
+	mk_btn.call("Shop", Color(0.2, 0.5, 0.32), func() -> void:
 		_show_shop())
 	if prog.unspent_points > 0:
-		mk_btn.call("Level Up! (%d pts)" % prog.unspent_points, Color(0.75, 0.6, 0.15), func() -> void:
+		mk_btn.call("Level Up! (%d pts)" % prog.unspent_points, Color(0.65, 0.5, 0.1), func() -> void:
 			_show_levelup_panel())
+	vb.add_child(btn_grid)
+	# v6: quest-complete + unlock toasts.
+	for note in _quest_notes:
+		if String(note).begins_with("Quest complete"):
+			_toast(String(note), Color(0.6, 1.0, 0.75))
+	if String(boss_result.get("unlocked", "")) != "":
+		_toast("New area unlocked: %s!" % Progression.area_name(String(boss_result["unlocked"])), Color(1.0, 0.85, 0.35))
 	result_panel.visible = true
-	BattleFx.fade_transition(result_panel, true)
+	_show_panel_fx(result_panel)
 	a11y.apply_to_control_tree(result_panel)
 
 func _on_action(key: String) -> void:
 	if busy:
 		return
+	if tutorial and tutorial.active:
+		if tutorial.on_action(key):
+			_refresh_tutorial()
 	busy = true
 	_set_buttons_enabled(false)
 	_pre_gold = logic.hero_gold()
@@ -3417,8 +3717,11 @@ func _play_event(ev: Dictionary) -> void:
 		"level_up":
 			prog.grant_levelup_points()
 			_sfx("levelup", -3.0)
+			banner_label.text = "LEVEL UP!"
 			_float_text("LEVEL UP!", hero_home + Vector3(0, 2.6, 0), Color(1.0, 0.85, 0.3), true)
 			_burst_at(heal_particles, hero_home + Vector3(0, 1.4, 0))
+			_burst_at(confetti_particles, hero_home + Vector3(0, 2.4, 0))
+			_toast("Level up! Spend your stat point after the battle.", Color(1.0, 0.85, 0.35))
 			CustomizationV5.apply_customization(hero_node, custom, logic.hero_level())
 			await get_tree().create_timer(0.7).timeout
 		_:
@@ -3766,7 +4069,14 @@ func _set_silhouette(on: bool, char_color: Color, bg_color: Color) -> void:
 # v5 systems: story/quests, modes, customization, settings, polish hooks
 # ===========================================================================
 
-func _v5_panel(title_text: String, width: float = 840.0, height: float = 1200.0) -> PanelContainer:
+func _v5_panel(title_text: String, width: float = 900.0, height: float = 1300.0, close_text: String = "Close") -> PanelContainer:
+	# v6: dim layer — tap outside the panel closes it; big Close button too.
+	var dim := ColorRect.new()
+	dim.name = "PanelDim"
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	ui_layer.add_child(dim)
 	var p := PanelContainer.new()
 	p.anchor_left = 0.5
 	p.anchor_right = 0.5
@@ -3786,29 +4096,86 @@ func _v5_panel(title_text: String, width: float = 840.0, height: float = 1200.0)
 	p.add_theme_stylebox_override("panel", psb)
 	var vb := VBoxContainer.new()
 	vb.name = "VB"
-	vb.add_theme_constant_override("separation", 14)
+	vb.add_theme_constant_override("separation", 16)
 	var t := Label.new()
 	t.text = title_text
-	t.add_theme_font_size_override("font_size", 52)
+	t.add_theme_font_size_override("font_size", 58)
 	t.add_theme_color_override("font_color", Color(1.0, 0.62, 0.1))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(t)
+	# v6: breadcrumb — area + resources on every panel.
+	var crumb := Label.new()
+	crumb.name = "Breadcrumb"
+	crumb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	crumb.add_theme_font_size_override("font_size", 32)
+	crumb.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	vb.add_child(crumb)
 	p.add_child(vb)
 	ui_layer.add_child(p)
+	p.set_meta("dim", dim)
+	var close_btn := Button.new()
+	close_btn.name = "PanelClose"
+	close_btn.text = close_text
+	close_btn.add_theme_font_size_override("font_size", 40)
+	close_btn.custom_minimum_size = Vector2(260, UxV6.TOP_BTN_H)
+	close_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	close_btn.offset_left = -288
+	close_btn.offset_right = -28
+	close_btn.offset_top = 24
+	close_btn.offset_bottom = 24 + UxV6.TOP_BTN_H
+	dim.add_child(close_btn)
+	close_btn.pressed.connect(func() -> void: _close_v5_panel(p))
+	dim.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
+			_close_v5_panel(p))
+	_refresh_breadcrumbs()
 	return p
+
+
+## v6: close a _v5_panel (dim + panel). Story panels skip the story.
+func _close_v5_panel(p: PanelContainer) -> void:
+	if p == null or not is_instance_valid(p):
+		return
+	_sfx("ui_back", -5.0)
+	if p == story_panel or p == ending_panel:
+		_skip_story()
+		return
+	p.visible = false
+	if p.has_meta("dim"):
+		(p.get_meta("dim") as Control).visible = false
+
+
+func _show_v5_panel(p: PanelContainer) -> void:
+	if p.has_meta("dim"):
+		(p.get_meta("dim") as Control).visible = true
+	p.visible = true
+	_show_panel_fx(p)
+	_refresh_breadcrumbs()
+
+
+func _breadcrumb_text() -> String:
+	return "%s  ·  Gold %d  ·  Gems %d  ·  Lv %d" % [_area_display_name(stage_area), logic.hero_gold(), logic.hero_gems(), logic.hero_level()]
+
+
+func _refresh_breadcrumbs() -> void:
+	for p in [story_panel, ending_panel, quest_panel, modes_panel]:
+		if p and is_instance_valid(p):
+			var crumb := p.find_child("Breadcrumb", true, false) as Label
+			if crumb:
+				crumb.text = _breadcrumb_text()
 
 
 func _v5_btn(text: String, color: Color, fn: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.add_theme_font_size_override("font_size", 32)
-	b.custom_minimum_size = Vector2(0, 92)
+	b.add_theme_font_size_override("font_size", UxV6.BATTLE_BTN_FONT)
+	b.custom_minimum_size = Vector2(0, UxV6.BATTLE_BTN_H)
 	_style_btn(b, color)
 	b.pressed.connect(fn)
 	return b
 
 
-func _v5_label(text: String, size: int = 30, color: Color = Color.WHITE) -> Label:
+func _v5_label(text: String, size: int = 34, color: Color = Color.WHITE) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
@@ -3874,8 +4241,12 @@ func _show_ending() -> void:
 func _skip_story() -> void:
 	if story_panel and is_instance_valid(story_panel):
 		story_panel.visible = false
+		if story_panel.has_meta("dim"):
+			(story_panel.get_meta("dim") as Control).visible = false
 	if ending_panel and is_instance_valid(ending_panel):
 		ending_panel.visible = false
+		if ending_panel.has_meta("dim"):
+			(ending_panel.get_meta("dim") as Control).visible = false
 	if _story_ending:
 		story_state = StoryV5.mark_ending_seen(story_state)
 	else:
@@ -3887,24 +4258,26 @@ func _render_story_panel() -> void:
 	var panels: Array = StoryV5.ENDING_PANELS if _story_ending else StoryV5.INTRO_PANELS
 	var panel_ref := ending_panel if _story_ending else story_panel
 	if panel_ref == null or not is_instance_valid(panel_ref):
-		panel_ref = _v5_panel("★ THE END ★" if _story_ending else "EMBER QUEST", 840.0, 1100.0)
+		panel_ref = _v5_panel("★ THE END ★" if _story_ending else "EMBER QUEST", 900.0, 1300.0, "Skip")
 		if _story_ending:
 			ending_panel = panel_ref
 		else:
 			story_panel = panel_ref
 	var vb: VBoxContainer = panel_ref.get_node("VB")
 	for c in vb.get_children():
+		if c.name == "Breadcrumb":
+			continue
 		if c is Label and (c as Label).text in ["★ THE END ★", "EMBER QUEST"]:
 			continue
 		c.queue_free()
 	var page: Dictionary = panels[clampi(_story_page, 0, panels.size() - 1)]
-	var pt := _v5_label(String(page.get("title", "")), 44, Color(1.0, 0.85, 0.35))
+	var pt := _v5_label(String(page.get("title", "")), 50, Color(1.0, 0.85, 0.35))
 	pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(pt)
-	var body := _v5_label(String(page.get("body", "")), 34)
-	body.custom_minimum_size = Vector2(0, 420)
+	var body := _v5_label(String(page.get("body", "")), 38)
+	body.custom_minimum_size = Vector2(0, 380)
 	vb.add_child(body)
-	var dots := _v5_label("%d / %d" % [_story_page + 1, panels.size()], 26, Color(0.75, 0.8, 0.85))
+	var dots := _v5_label("%d / %d" % [_story_page + 1, panels.size()], 32, Color(0.75, 0.8, 0.85))
 	dots.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(dots)
 	var last := _story_page >= panels.size() - 1
@@ -3921,14 +4294,15 @@ func _render_story_panel() -> void:
 	vb.add_child(_v5_btn("Skip", Color(0.35, 0.2, 0.14), func() -> void:
 		_sfx("ui_back", -5.0)
 		_skip_story()))
-	panel_ref.visible = true
-	BattleFx.fade_transition(panel_ref, true)
+	_show_v5_panel(panel_ref)
 	a11y.apply_to_control_tree(panel_ref)
 
 
 func _render_credits() -> void:
 	var vb: VBoxContainer = ending_panel.get_node("VB")
 	for c in vb.get_children():
+		if c.name == "Breadcrumb":
+			continue
 		if c is Label and (c as Label).text == "★ THE END ★":
 			continue
 		c.queue_free()
@@ -3939,7 +4313,7 @@ func _render_credits() -> void:
 	lines.add_theme_constant_override("separation", 10)
 	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for line in StoryV5.CREDITS_LINES:
-		var l := _v5_label(String(line), 28)
+		var l := _v5_label(String(line), 34)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lines.add_child(l)
 	scroll.add_child(lines)
@@ -3953,12 +4327,18 @@ func _render_credits() -> void:
 # ---------------------------------------------------------------- quest log
 func _show_quests() -> void:
 	if quest_panel == null or not is_instance_valid(quest_panel):
-		quest_panel = _v5_panel("QUEST LOG", 860.0, 1500.0)
+		quest_panel = _v5_panel("QUEST LOG", 900.0, 1600.0)
 	var vb: VBoxContainer = quest_panel.get_node("VB")
 	for c in vb.get_children():
+		if c.name == "Breadcrumb":
+			continue
 		if c is Label and (c as Label).text == "QUEST LOG":
 			continue
 		c.queue_free()
+	if int(story_state.get("battles", 0)) == 0:
+		var empty_lab := _v5_label("No quests yet — start a battle to begin your first quest!", 36, Color(1.0, 0.85, 0.35))
+		empty_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vb.add_child(empty_lab)
 	var claimable := StoryV5.claimable_quests(story_state)
 	if not claimable.is_empty():
 		vb.add_child(_v5_btn("Claim %d reward(s)" % claimable.size(), Color(0.75, 0.6, 0.15), func() -> void:
@@ -3977,16 +4357,15 @@ func _show_quests() -> void:
 	lines.add_theme_constant_override("separation", 8)
 	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for line in StoryV5.quest_log_lines(story_state):
-		var l := _v5_label(String(line), 28)
+		var l := _v5_label(String(line), 34)
 		lines.add_child(l)
 	scroll.add_child(lines)
 	vb.add_child(scroll)
 	vb.add_child(_v5_btn("Close", Color(0.35, 0.2, 0.14), func() -> void:
-		quest_panel.visible = false
-		_sfx("ui_back", -5.0)))
-	quest_panel.visible = true
-	BattleFx.fade_transition(quest_panel, true)
+		_close_v5_panel(quest_panel)))
+	_show_v5_panel(quest_panel)
 	a11y.apply_to_control_tree(quest_panel)
+	_mark_visited("quests")
 
 
 # ---------------------------------------------------------------- customize
@@ -4009,10 +4388,10 @@ func _show_customize() -> void:
 		custom_panel.anchor_right = 0.5
 		custom_panel.anchor_top = 0.5
 		custom_panel.anchor_bottom = 0.5
-		custom_panel.offset_left = -430
-		custom_panel.offset_right = 430
-		custom_panel.offset_top = -560
-		custom_panel.offset_bottom = 560
+		custom_panel.offset_left = -470
+		custom_panel.offset_right = 470
+		custom_panel.offset_top = -680
+		custom_panel.offset_bottom = 680
 		# Wrap with a close button under the panel content.
 		var close_btn := _v5_btn("Done", Color(0.85, 0.45, 0.08), func() -> void:
 			custom_panel.visible = false
@@ -4030,13 +4409,14 @@ func _show_customize() -> void:
 	else:
 		CustomizationV5.refresh_customization_panel(custom_panel, custom)
 	custom_panel.visible = true
-	BattleFx.fade_transition(custom_panel, true)
+	_show_panel_fx(custom_panel)
+	_mark_visited("custom")
 
 
 # ---------------------------------------------------------------- settings
 func _settings_state() -> Dictionary:
 	return PolishV5.merge_settings_state(
-		{"muted": muted, "speed": speed_mult, "music_vol": music_vol, "sfx_vol": sfx_vol},
+		{"muted": muted, "speed": speed_mult, "music_vol": music_vol, "sfx_vol": sfx_vol, "one_hand": one_hand, "orientation": orientation, "auto_battle": auto_battle, "confirm_quit": confirm_quit},
 		{"high_contrast": a11y.high_contrast, "text_size": a11y.text_size, "reduce_flash": a11y.reduce_flash})
 
 
@@ -4057,14 +4437,38 @@ func _apply_setting(key: String, value: Variant) -> void:
 		"high_contrast":
 			a11y.high_contrast = bool(value)
 			a11y.apply_to_control_tree(ui_root)
+			_apply_a11y_to_panels()
 			a11y.apply_outlines(hero_node, a11y.high_contrast)
 			if enemy_node and is_instance_valid(enemy_node):
 				a11y.apply_outlines(enemy_node, a11y.high_contrast)
 		"text_size":
 			a11y.text_size = String(value)
 			a11y.apply_to_control_tree(ui_root)
+			_apply_a11y_to_panels()
+			_apply_responsive_layout()
 		"reduce_flash":
 			a11y.reduce_flash = bool(value)
+		"one_hand":
+			one_hand = UxV6.validate_one_hand(String(value))
+			_apply_one_hand()
+		"orientation":
+			orientation = UxV6.validate_orientation(String(value))
+			_apply_orientation()
+		"auto_battle":
+			auto_battle = bool(value)
+			_auto_acc = 0.0
+			if auto_button:
+				auto_button.text = "Auto: ON" if auto_battle else "Auto: OFF"
+		"confirm_quit":
+			confirm_quit = bool(value)
+		"replay_tutorial":
+			tutorial_done = false
+			_save_settings()
+			if battle_started and not logic.battle_over():
+				_maybe_start_tutorial(true)
+			else:
+				_toast("Tutorial will guide your next battle.")
+			return
 	_save_settings()
 	a11y.save_settings()
 	_refresh_top_bar()
@@ -4081,15 +4485,17 @@ func _show_settings() -> void:
 	else:
 		settings_panel.refresh(_settings_state())
 	settings_panel.visible = true
-	BattleFx.fade_transition(settings_panel, true)
+	_show_panel_fx(settings_panel)
 
 
 # ---------------------------------------------------------------- modes UI
 func _show_modes() -> void:
 	if modes_panel == null or not is_instance_valid(modes_panel):
-		modes_panel = _v5_panel("CHALLENGE MODES", 860.0, 1450.0)
+		modes_panel = _v5_panel("CHALLENGE MODES", 900.0, 1550.0)
 	var vb: VBoxContainer = modes_panel.get_node("VB")
 	for c in vb.get_children():
+		if c.name == "Breadcrumb":
+			continue
 		if c is Label and (c as Label).text == "CHALLENGE MODES":
 			continue
 		c.queue_free()
@@ -4115,25 +4521,24 @@ func _show_modes() -> void:
 		b.disabled = not unlocked
 		vb.add_child(b)
 	var daily := ModesV5.daily_sequence(ModesV5.daily_today())
-	vb.add_child(_v5_label("Today's Daily: %s — %s" % [String(daily.get("modifier", "")), ModesV5.modifier_description(String(daily.get("modifier", "")))], 28, Color(1.0, 0.85, 0.35)))
-	var bests_title := _v5_label("★ LOCAL BESTS ★", 34, Color(1.0, 0.85, 0.35))
+	vb.add_child(_v5_label("Today's Daily: %s — %s" % [String(daily.get("modifier", "")), ModesV5.modifier_description(String(daily.get("modifier", "")))], 34, Color(1.0, 0.85, 0.35)))
+	var bests_title := _v5_label("★ LOCAL BESTS ★", 40, Color(1.0, 0.85, 0.35))
 	bests_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(bests_title)
 	for line in ModesV5.bests_lines(modes_bests):
-		vb.add_child(_v5_label(String(line), 28))
+		vb.add_child(_v5_label(String(line), 34))
 	vb.add_child(_v5_btn("Close", Color(0.35, 0.2, 0.14), func() -> void:
-		modes_panel.visible = false
-		_sfx("ui_back", -5.0)))
-	modes_panel.visible = true
-	BattleFx.fade_transition(modes_panel, true)
+		_close_v5_panel(modes_panel)))
+	_show_v5_panel(modes_panel)
 	a11y.apply_to_control_tree(modes_panel)
+	_mark_visited("modes")
 
 
 func _ensure_mode_hud() -> void:
 	if mode_hud and is_instance_valid(mode_hud):
 		return
 	mode_hud = Label.new()
-	mode_hud.add_theme_font_size_override("font_size", 34)
+	mode_hud.add_theme_font_size_override("font_size", 40)
 	mode_hud.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
 	mode_hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	mode_hud.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -4335,3 +4740,374 @@ func _on_mode_battle_finished() -> void:
 				modes_bests = rep3["bests"]
 				_mode_note = String(rep3.get("message", ""))
 	_refresh_mode_hud()
+
+
+# ---------------------------------------------------------------- v6 UX helpers
+## Panel entrance: 180ms fade + gentle scale pop (reduce-flash safe: fade only).
+func _show_panel_fx(panel: Control) -> void:
+	if panel == null:
+		return
+	BattleFx.fade_transition(panel, true, 0.18)
+	if a11y and a11y.reduce_flash:
+		return
+	panel.pivot_offset = panel.size * 0.5
+	panel.scale = Vector2.ONE * 0.97
+	var tw := panel.create_tween()
+	tw.tween_property(panel, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+func _apply_a11y_to_panels() -> void:
+	for p in [settings_panel, title_panel, result_panel, quest_panel, modes_panel, story_panel, ending_panel, custom_panel, levelup_panel, map_screen, shop_screen, hero_screen, pause_menu, tutorial_bar]:
+		if p and is_instance_valid(p):
+			a11y.apply_to_control_tree(p as Control)
+
+
+## Slim breadcrumb chip pinned top-right on full-screen screens.
+func _attach_breadcrumb(screen: Control) -> void:
+	if screen == null or screen.has_meta("v6_crumb"):
+		_refresh_screen_breadcrumbs()
+		return
+	var chip := PanelContainer.new()
+	chip.name = "ScreenBreadcrumb"
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.08, 0.07, 0.92)
+	sb.border_color = Color(1.0, 0.75, 0.3)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 18
+	sb.content_margin_right = 18
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	chip.add_theme_stylebox_override("panel", sb)
+	chip.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	chip.offset_left = -344
+	chip.offset_right = -24
+	chip.offset_top = 20
+	chip.offset_bottom = 84
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := Label.new()
+	l.name = "CrumbLabel"
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 24)
+	l.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	chip.add_child(l)
+	screen.add_child(chip)
+	screen.set_meta("v6_crumb", chip)
+	_refresh_screen_breadcrumbs()
+
+
+func _refresh_screen_breadcrumbs() -> void:
+	for scr in [map_screen, shop_screen, hero_screen]:
+		if scr and is_instance_valid(scr) and scr.has_meta("v6_crumb"):
+			var chip := scr.get_meta("v6_crumb") as Control
+			var l := chip.find_child("CrumbLabel", true, false) as Label
+			if l:
+				# Shop header already shows gold/gems/shards: chip adds area+level.
+				l.text = "%s · Lv %d" % [_area_display_name(stage_area), logic.hero_level()] if scr == shop_screen else "Gold %d · Gems %d · Lv %d" % [logic.hero_gold(), logic.hero_gems(), logic.hero_level()]
+
+
+## First-visit: mark visited (clears NEW badge) + show the one-time tooltip.
+func _mark_visited(screen: String) -> void:
+	if not bool(visited_screens.get(screen, false)):
+		visited_screens[screen] = true
+		_save_settings()
+	_show_tooltip(screen)
+
+
+func _show_tooltip(screen: String) -> void:
+	if bool(tooltips_seen.get(screen, false)):
+		return
+	var text := UxV6.tooltip_for(screen)
+	if text == "":
+		return
+	if tooltip_panel == null or not is_instance_valid(tooltip_panel):
+		tooltip_panel = PanelContainer.new()
+		tooltip_panel.name = "TooltipPanel"
+		tooltip_panel.anchor_left = 0.5
+		tooltip_panel.anchor_right = 0.5
+		tooltip_panel.anchor_top = 0.5
+		tooltip_panel.anchor_bottom = 0.5
+		tooltip_panel.offset_left = -420
+		tooltip_panel.offset_right = 420
+		tooltip_panel.offset_top = -320
+		tooltip_panel.offset_bottom = 320
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.05, 0.1, 0.14, 0.98)
+		sb.border_color = Color(1.0, 0.85, 0.3)
+		sb.set_border_width_all(3)
+		sb.set_corner_radius_all(18)
+		sb.content_margin_left = 28
+		sb.content_margin_right = 28
+		sb.content_margin_top = 22
+		sb.content_margin_bottom = 22
+		tooltip_panel.add_theme_stylebox_override("panel", sb)
+		ui_layer.add_child(tooltip_panel)
+	for c in tooltip_panel.get_children():
+		c.queue_free()
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 16)
+	tooltip_panel.add_child(vb)
+	var t := Label.new()
+	t.text = "TIP"
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.add_theme_font_size_override("font_size", 46)
+	t.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	vb.add_child(t)
+	var body := Label.new()
+	body.text = text
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_theme_font_size_override("font_size", 38)
+	vb.add_child(body)
+	var got := Button.new()
+	got.text = "Got it!"
+	_style_btn(got, UxV6.COL_PRIMARY)
+	got.pressed.connect(func() -> void:
+		tooltips_seen[screen] = true
+		_save_settings()
+		tooltip_panel.visible = false
+		_sfx("ui_confirm", -5.0))
+	vb.add_child(got)
+	tooltip_panel.visible = true
+	ui_root.move_child(tooltip_panel, -1)
+	_show_panel_fx(tooltip_panel)
+	a11y.apply_to_control_tree(tooltip_panel)
+
+
+## Toast: slides up above the action grid, auto-dismisses.
+func _toast(text: String, color: Color = Color.WHITE) -> void:
+	if ui_layer == null:
+		return
+	if toast_panel == null or not is_instance_valid(toast_panel):
+		toast_panel = PanelContainer.new()
+		toast_panel.name = "ToastPanel"
+		toast_panel.anchor_left = 0.5
+		toast_panel.anchor_right = 0.5
+		toast_panel.anchor_top = 1.0
+		toast_panel.anchor_bottom = 1.0
+		toast_panel.offset_left = -460
+		toast_panel.offset_right = 460
+		toast_panel.offset_top = -1020
+		toast_panel.offset_bottom = -880
+		toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.05, 0.09, 0.07, 0.96)
+		sb.border_color = Color(1.0, 0.75, 0.3)
+		sb.set_border_width_all(3)
+		sb.set_corner_radius_all(16)
+		sb.content_margin_left = 24
+		sb.content_margin_right = 24
+		sb.content_margin_top = 16
+		sb.content_margin_bottom = 16
+		toast_panel.add_theme_stylebox_override("panel", sb)
+		toast_label = Label.new()
+		toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		toast_label.add_theme_font_size_override("font_size", 38)
+		toast_panel.add_child(toast_label)
+		ui_layer.add_child(toast_panel)
+	toast_label.text = text
+	toast_label.add_theme_color_override("font_color", color)
+	toast_panel.visible = true
+	ui_root.move_child(toast_panel, -1)
+	toast_panel.modulate.a = 0.0
+	var tw := toast_panel.create_tween()
+	tw.tween_property(toast_panel, "modulate:a", 1.0, 0.18)
+	tw.tween_interval(2.4)
+	tw.tween_property(toast_panel, "modulate:a", 0.0, 0.3)
+	tw.tween_callback(func() -> void: toast_panel.visible = false)
+
+
+## Hold/hover damage preview line.
+func _show_preview(key: String) -> void:
+	if preview_label == null or logic == null or logic.enemy.is_empty():
+		return
+	var pv := UxV6.damage_preview(key, logic.hero, logic.enemy, logic.critical_chance, logic.hero_chill_turns, logic.hero_shock_turns, logic.mode_crit_mult)
+	preview_label.text = String(pv.get("text", ""))
+
+
+# ---------------------------------------------------------------- tutorial
+func _maybe_start_tutorial(force: bool = false) -> void:
+	if tutorial == null:
+		tutorial = UxV6.Tutorial.new()
+	if tutorial.active:
+		return
+	if tutorial_done and not force:
+		return
+	if not battle_started or logic.battle_over() or active_mode != "":
+		return
+	tutorial.start()
+	_refresh_tutorial()
+
+
+func _refresh_tutorial() -> void:
+	if tutorial == null or tutorial_bar == null:
+		return
+	if tutorial.is_done():
+		tutorial_bar.visible = false
+		_clear_tutorial_highlight()
+		if not tutorial.skipped:
+			tutorial_done = true
+			_save_settings()
+			_toast("Tutorial complete — you're ready, hero!", Color(0.6, 1.0, 0.75))
+			_sfx("levelup", -5.0)
+		return
+	tutorial_bar.visible = true
+	tutorial_prompt.text = tutorial.prompt()
+	tutorial_progress.text = tutorial.progress_text()
+	_highlight_tutorial_target()
+
+
+func _skip_tutorial() -> void:
+	if tutorial:
+		tutorial.skip()
+	tutorial_done = true
+	_save_settings()
+	if tutorial_bar:
+		tutorial_bar.visible = false
+	_clear_tutorial_highlight()
+	_sfx("ui_back", -5.0)
+
+
+func _highlight_tutorial_target() -> void:
+	_clear_tutorial_highlight()
+	var key := tutorial.target_action()
+	if key == "potion" and not logic.can_use_potion():
+		key = "defend"
+	var b := buttons.get(key) as Button
+	if b == null:
+		return
+	var sb := b.get_theme_stylebox("normal").duplicate() as StyleBoxFlat
+	sb.border_color = Color(1.0, 0.85, 0.3)
+	sb.set_border_width_all(6)
+	b.add_theme_stylebox_override("normal", sb)
+	b.set_meta("v6_tut_highlight", true)
+	_tutorial_highlight_tween = b.create_tween().set_loops()
+	_tutorial_highlight_tween.tween_property(b, "scale", Vector2.ONE * 1.04, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tutorial_highlight_tween.tween_property(b, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _clear_tutorial_highlight() -> void:
+	if _tutorial_highlight_tween and _tutorial_highlight_tween.is_valid():
+		_tutorial_highlight_tween.kill()
+	for k in buttons:
+		var b := buttons[k] as Button
+		if b and b.has_meta("v6_tut_highlight"):
+			b.remove_meta("v6_tut_highlight")
+			b.scale = Vector2.ONE
+			_style_btn(b, UxV6.BATTLE_COLORS.get(k, UxV6.COL_PRIMARY))
+
+
+# ---------------------------------------------------------------- layout v6
+func _apply_one_hand() -> void:
+	if grid_spacer_l == null:
+		return
+	match one_hand:
+		"left":
+			grid_spacer_l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			grid_spacer_l.custom_minimum_size = Vector2(0, 0)
+			grid_spacer_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			action_grid.custom_minimum_size = Vector2(680, 0)
+			action_grid.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			if camera:
+				camera.h_offset = -0.28
+		"right":
+			grid_spacer_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			grid_spacer_r.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			grid_spacer_r.custom_minimum_size = Vector2(0, 0)
+			action_grid.custom_minimum_size = Vector2(680, 0)
+			action_grid.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			if camera:
+				camera.h_offset = 0.28
+		_:
+			grid_spacer_l.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			grid_spacer_r.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			grid_spacer_l.custom_minimum_size = Vector2(0, 0)
+			grid_spacer_r.custom_minimum_size = Vector2(0, 0)
+			action_grid.custom_minimum_size = Vector2(0, 0)
+			action_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if camera:
+				camera.h_offset = 0.0
+
+
+func _apply_orientation() -> void:
+	match orientation:
+		"landscape":
+			DisplayServer.screen_set_orientation(DisplayServer.SCREEN_LANDSCAPE)
+		"auto":
+			DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR)
+		_:
+			DisplayServer.screen_set_orientation(DisplayServer.SCREEN_PORTRAIT)
+
+
+## Landscape: 3-column grid, shorter buttons, tighter camera. Portrait restores.
+func _apply_responsive_layout() -> void:
+	if action_grid == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	_landscape = vp.x > vp.y * 1.15
+	var scale := a11y.text_scale() if a11y else 1.0
+	if _landscape:
+		action_grid.columns = 3
+		for k in buttons:
+			var b := buttons[k] as Button
+			b.custom_minimum_size.y = 176.0 * scale
+			b.add_theme_font_size_override("font_size", int(round(48.0 * scale)))
+		log_label.custom_minimum_size = Vector2(0, 120)
+		cam_base_pos = Vector3(0.0, 2.2, 7.8)
+		cam_look = Vector3(0.0, 0.8, 0.0)
+	else:
+		action_grid.columns = 2
+		for k in buttons:
+			var b := buttons[k] as Button
+			b.custom_minimum_size.y = UxV6.BATTLE_BTN_H * scale
+			b.add_theme_font_size_override("font_size", int(round(float(UxV6.BATTLE_BTN_FONT) * scale)))
+		log_label.custom_minimum_size = Vector2(0, 190)
+		cam_base_pos = Vector3(0.0, 2.55, 9.6)
+		cam_look = Vector3(0.0, 0.15, 0.0)
+
+
+func _show_quit_confirm() -> void:
+	if quit_confirm == null or not is_instance_valid(quit_confirm):
+		quit_confirm = PanelContainer.new()
+		quit_confirm.name = "QuitConfirm"
+		quit_confirm.anchor_left = 0.5
+		quit_confirm.anchor_right = 0.5
+		quit_confirm.anchor_top = 0.5
+		quit_confirm.anchor_bottom = 0.5
+		quit_confirm.offset_left = -420
+		quit_confirm.offset_right = 420
+		quit_confirm.offset_top = -340
+		quit_confirm.offset_bottom = 340
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.05, 0.09, 0.07, 0.98)
+		sb.border_color = Color(1.0, 0.75, 0.3)
+		sb.set_border_width_all(3)
+		sb.set_corner_radius_all(18)
+		sb.content_margin_left = 28
+		sb.content_margin_right = 28
+		sb.content_margin_top = 22
+		sb.content_margin_bottom = 22
+		quit_confirm.add_theme_stylebox_override("panel", sb)
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 18)
+		quit_confirm.add_child(vb)
+		var t := Label.new()
+		t.text = "Quit Ember Quest?"
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		t.add_theme_font_size_override("font_size", 52)
+		vb.add_child(t)
+		var yes := Button.new()
+		yes.text = "Yes, Quit"
+		_style_btn(yes, Color(0.72, 0.18, 0.08))
+		yes.pressed.connect(func() -> void: get_tree().quit())
+		vb.add_child(yes)
+		var no := Button.new()
+		no.text = "Keep Playing"
+		_style_btn(no, UxV6.COL_PRIMARY)
+		no.pressed.connect(func() -> void:
+			quit_confirm.visible = false
+			_sfx("ui_back", -5.0))
+		vb.add_child(no)
+		ui_layer.add_child(quit_confirm)
+	quit_confirm.visible = true
+	_show_panel_fx(quit_confirm)

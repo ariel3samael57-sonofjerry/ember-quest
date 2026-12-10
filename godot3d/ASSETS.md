@@ -430,3 +430,94 @@ restyle notes and target heights is `FAMILY_MODELS` / `BOSS_MODELS` in
   `play/ci/gradle-local-attempt-2026-12-10.log`). CI run is the build of
   record once the workflow + secrets are added (see
   `../play-readiness-v5.md`).
+
+## v6 UX overhaul (2026-12-10)
+
+Adam: "The buttons are still a bit to small" + "Full UX overhaul."
+Design space 1080x2400; all sizes below are design px.
+
+### Button measurements (before -> after)
+
+| Control | Before | After |
+|---|---|---|
+| Battle action buttons (6) | 178 h, font 46 | **232 h, font 58**, 20px gaps, damage sub-label ("Attack\n12 dmg") |
+| Top-bar Area/Speed/Sound | 64 h, font 28 | **120 h, font 36** (+ new Auto toggle 120 h) |
+| Inventory strip Potion/Elixir | 300x150, fonts 56/40/38 | **320x168**, fonts 64/48/44 |
+| Title nav (Map/Shop/Hero) | 84 h, font 30 | **132 h, font 38** (+ NEW badges) |
+| Title nav2 (Quests/Modes/Custom/Settings) | 80 h, font 28 | **132 h, font 38** (+ NEW badges) |
+| START BATTLE | 110 h, font 40 | **160 h, font 54** |
+| Title Settings / Reset | 76 / 64 h | **132 / 120 h** |
+| Panel buttons (_v5_btn: story/quests/modes/close) | 178 h (via _style_btn) | **232 h, font 58** |
+| Result panel buttons | 178 h stacked x5 | **232 h**, primary full-width + 2-col grid |
+| Shop Buy/Sell/Close | 280x178, font 44/46 | **320x216**, font 52/54 |
+| Map nodes / Close / Enter | 178 h | **216 h**, fonts +6 |
+| Map level-up Later | 110 h | **160 h** |
+| Hero Close | 178 h | **216 h** |
+| Customization swatches | 96x96 | **118 wide x 144 tall** |
+| Name field | 96 h | **140 h**, font 46 |
+| Settings toggles | 120 h, font 40 | **144 h, font 44** |
+| Settings speed buttons | 170x120 | **210x144**, font 48 |
+| Settings sliders | 88 h | **120 h** |
+| Pause menu buttons | 150 h, font 48 | **190 h, font 54** |
+| HP bars | 46 h | **56 h** + 25% segment ticks |
+| Body text floor | 22-28px present | **>=32px everywhere** (log 36, XP 32, quest lines 34) |
+
+Every button: font outline 6 (black 0.85), pressed = darkened (distinct
+from hover), gold focus border, press scale feedback (0.94 -> back).
+Large-text accessibility now also grows touch targets (base min-height
+stashed in metadata, scaled x1.25; battle buttons 232 -> 290).
+
+### New systems
+
+- `ux_v6.gd` (new) — size/palette constants (battle colors darkened for
+  white-text contrast >= 3:1 WCAG AA large, verified by test), pure
+  helpers: `damage_preview` (mirrors GameLogic strike math incl. crit,
+  chill/shock, weapon bonuses), `enemy_intent` (boss nova telegraph every
+  3rd enemy turn, enrage/wounded/burn states, expected damage),
+  `status_chips`, `auto_action`, `normalize_ux_settings`,
+  `audit_touch_targets`, and `Tutorial` FSM (Attack -> Fireburst ->
+  Potion-or-Defend).
+- Guided tutorial battle: prompt bar + pulsing gold highlight on the
+  target button, Skip always visible, progress "Tutorial n/3"; runs on
+  the first battle until done/skipped; Settings -> Replay Tutorial.
+  Persisted in `emberquest_settings.json` (`tutorial_done`).
+- First-time UX: one-time TIP panel per screen (map/shop/hero/quests/
+  modes/customize), NEW badges on title nav until first visit
+  (`visited` + `tooltips_seen` persisted).
+- Information design: intent line under enemy HP ("! Charging FROSTFALL
+  — Defend or Evade!", "Will strike for about 5"), status chips
+  (BURN x3 / CHILL x1 / SHOCK x1 / ENRAGED / NOVA NEXT), button damage
+  sub-labels, hold-or-hover preview line ("Fireburst: 21 damage (crit
+  31, 12% chance)"), HP segment ticks at 25/50/75%, breadcrumb chip
+  (area · gold · gems · level) on every panel and full-screen screen.
+- Navigation: every _v5 panel has a dim layer (tap-outside closes) + a
+  big top-right Close/Skip button; settings/pause dims tap-close/resume;
+  back routing covers quests/modes/customize/level-up/tutorial; title
+  back opens a big Yes/No quit confirm when Confirm Before Quit is on
+  (never instant-exits). Panel entrances: 180ms fade + scale pop
+  (fade-only under reduce-flash).
+- Feedback: quest-complete + area-unlock toasts, level-up banner +
+  confetti + toast, auto-battle (top-bar Auto toggle + Settings;
+  Potion <35% HP -> Fireburst -> Attack, paused during tutorial).
+- Layout: one-hand mode (Off/Left/Right — grid anchors to a thumb zone,
+  camera h_offset recenters the scene), orientation lock
+  (Portrait/Landscape/Auto via DisplayServer), landscape responsive
+  layout (3-column grid, 176px buttons, tighter camera; portrait
+  restores). Camera pulled back (z 9.6, look y 0.15) so fighters stay
+  fully above the taller button block. Safe margins 28/24/36.
+- Settings reorganized: Sound / Display (Text Size, One-Hand,
+  Orientation) / Gameplay (Battle Speed = animation speed, Auto-Battle,
+  Confirm Before Quit, Replay Tutorial) / Accessibility (High Contrast,
+  Reduce Flash). New keys persist in the battle settings file;
+  `split_settings_state` battle dict extended (test updated).
+- Empty states: shop low-gold hint ("Not enough gold yet — win battles
+  to earn more gold!"), quest log first-run line, modes locked buttons
+  already state their unlock condition (now at 232px/58px).
+
+### Tests
+
+2,202 assertions green: v5 baseline 2,117 (polish suite updated for the
+extended settings split) + 85 new `test_v6_ux.gd` (contrast ratios,
+preview/intent math, tutorial FSM + live flow, scene-tree button-size
+audit >=120px with zero violations, one-hand camera/grid, settings
+controls present, large-text button growth, back routing).
