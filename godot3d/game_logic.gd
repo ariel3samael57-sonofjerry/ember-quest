@@ -159,6 +159,13 @@ var last_boss_defeated_area := "" # v4: area id of the most recent boss victory 
 var story_chapter := 0
 var enemy_burn_turns := 0
 var enemy_turn_count := 0
+# v5 mode modifiers (Daily Challenge etc.). Defaults are neutral so the
+# Kotlin-parity paths are untouched outside modes. Set by battle.gd from
+# ModesV5 helpers; cleared when a mode ends.
+var mode_crit_mult := 1.0 # multiplies CRIT_MULTIPLIER on crits (3x daily => 2.0)
+var mode_block_potion := false
+var mode_block_defend := false
+var mode_quick_cd_override := -1 # >=0 replaces QUICK_STRIKE_COOLDOWN
 var quick_cd := 0
 var fire_cd := 0
 var evade_cd := 0
@@ -682,6 +689,31 @@ func travel(area_id: String) -> Array:
 	return _emit_all([{"type": "battle_started", "enemy": enemy.duplicate(), "area": area_id}])
 
 
+## v5: public log append (boss taunts, mode banners from battle.gd).
+func push_log(line: String) -> void:
+	_push_log(line)
+
+
+## v5 modes: clear all mode modifiers back to neutral (Kotlin parity).
+func clear_mode_modifiers() -> void:
+	mode_crit_mult = 1.0
+	mode_block_potion = false
+	mode_block_defend = false
+	mode_quick_cd_override = -1
+
+
+## v5 modes: heal the hero by up to `amount` (crit-heal daily modifier).
+## Returns the amount actually healed. Does not consume a turn or potion.
+func mode_heal(amount: int) -> int:
+	if amount <= 0 or _battle_over:
+		return 0
+	var healed: int = mini(amount, int(hero["max_hp"]) - int(hero["hp"]))
+	if healed > 0:
+		hero["hp"] = int(hero["hp"]) + healed
+		_push_log("Ember light mends %d HP." % healed)
+	return healed
+
+
 ## BattleEngine.setCriticalChance / setDodgeChance (BattleEngine.kt:280-281).
 func set_critical_chance(value: float) -> void:
 	critical_chance = clampf(value, 0.0, 0.50)
@@ -781,7 +813,7 @@ func _player_phase(action: int) -> Array:
 			if quick_cd > 1:
 				return _emit_all([_rejected("cooldown", "Quick Strike recharges in %d turn(s)." % (quick_cd - 1), {"skill": "quick_strike", "turns_remaining": quick_cd - 1})])
 			events.append(_strike(QUICK_STRIKE_MULTIPLIER, "Quick Strike"))
-			_next_quick_cd = QUICK_STRIKE_COOLDOWN
+			_next_quick_cd = mode_quick_cd_override if mode_quick_cd_override >= 0 else QUICK_STRIKE_COOLDOWN
 		Action.FIREBURST:
 			if fire_cd > 1:
 				return _emit_all([_rejected("cooldown", "Fireburst recharges in %d turn(s)." % (fire_cd - 1), {"skill": "fireburst", "turns_remaining": fire_cd - 1})])
@@ -798,10 +830,14 @@ func _player_phase(action: int) -> Array:
 			_push_log("You roll clear. The next enemy strike will miss.")
 			events.append({"type": "evade_ready"})
 		Action.DEFEND:
+			if mode_block_defend:
+				return _emit_all([_rejected("mode_no_defend", "Today's challenge forbids Defend.")])
 			_pending_guarding = true # BattleEngine.kt:57; halves this round's enemy damage
 			_push_log("%s raises their guard." % hero["name"])
 			events.append({"type": "guard"})
 		Action.POTION:
+			if mode_block_potion:
+				return _emit_all([_rejected("mode_no_potion", "Today's challenge forbids potions.")])
 			if int(hero["potions"]) <= 0 or int(hero["hp"]) >= int(hero["max_hp"]):
 				var msg := "You're out of potions." if int(hero["potions"]) <= 0 else "Your HP is already full."
 				return _emit_all([_rejected("potion_unavailable", msg)]) # no enemy turn, no cooldown tick (BattleEngine.kt:60-65)
@@ -839,7 +875,7 @@ func _strike(multiplier: float, label: String) -> Dictionary:
 	# BattleEngine.kt:30 — Kotlin Double.toInt() truncates toward zero.
 	var base := maxi(int(maxi(int(hero["attack"]) - int(enemy["defense"]), 1) * (multiplier + ability_bonus) * chill_penalty * shock_penalty), 1)
 	# BattleEngine.kt:31 — crit floor of base + 1: even base 1 crits for 2.
-	var damage := maxi(int(base * CRIT_MULTIPLIER), base + 1) if critical else base
+	var damage := maxi(int(base * CRIT_MULTIPLIER * mode_crit_mult), base + 1) if critical else base
 	enemy["hp"] = maxi(int(enemy["hp"]) - damage, 0)
 	_push_log("%s%s deals %d damage to %s." % ["CRITICAL! " if critical else "", label, damage, enemy["name"]])
 	if critical:

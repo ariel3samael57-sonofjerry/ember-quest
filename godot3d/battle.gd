@@ -127,6 +127,11 @@ const AUDIO_FILES := {
 	"music_battle": "res://assets/audio/music_battle.ogg",
 	"music_cavern": "res://assets/audio/music_cavern.ogg",
 	"music_title": "res://assets/audio/music_title.ogg",
+	"music_frost": "res://assets/audio/music_frost.ogg",
+	"music_peak": "res://assets/audio/music_peak.ogg",
+	"music_citadel": "res://assets/audio/music_citadel.ogg",
+	"music_boss": "res://assets/audio/music_boss.ogg",
+	"music_map": "res://assets/audio/music_map.ogg",
 }
 const HERO_HEIGHT := 2.0
 const HERO_POS := Vector3(-1.2, 0.0, 0.0)
@@ -245,8 +250,35 @@ var _v4_aurora: Array = []
 var _v4_stage_env: Dictionary = {}
 var _a11y_btns: Dictionary = {}
 
+# v5 systems
+var story_state: Dictionary = {}
+var modes_bests: Dictionary = {}
+var custom: Dictionary = {}
+var combo_tracker: PolishV5.ComboTracker
+var music_v5: MusicV5
+var active_mode := "" # "", "endless", "daily", "boss_rush"
+var endless_run: Dictionary = {}
+var daily_run: Dictionary = {}
+var rush_run: Dictionary = {}
+var mode_hud: Label
+var story_panel: PanelContainer
+var quest_panel: PanelContainer
+var modes_panel: PanelContainer
+var custom_panel: Control
+var settings_panel: PolishV5.SettingsPanel
+var pause_menu: PolishV5.PauseMenu
+var ending_panel: PanelContainer
+var _story_page := 0
+var _story_ending := false
+var _quest_notes: Array = []
+var _mode_note := ""
+var _heartbeat_acc := 0.0
+var _last_enemy_id := ""
+
 func _ready() -> void:
 	rng.randomize()
+	get_tree().quit_on_go_back = false # v5: back button handled in-game
+	combo_tracker = PolishV5.ComboTracker.new()
 	logic = GameLogic.new()
 	_load_progress_v4()
 	a11y = Accessibility.new()
@@ -254,6 +286,8 @@ func _ready() -> void:
 	_load_settings()
 	_preload_assets()
 	_build_audio()
+	music_v5 = MusicV5.new()
+	add_child(music_v5)
 	_build_environment()
 	stage_root = Node3D.new()
 	add_child(stage_root)
@@ -261,15 +295,17 @@ func _ready() -> void:
 	hero_node = _spawn_character(ASSET_HERO, HERO_POS, HERO_HEIGHT, true, "hero")
 	hero_inst = hero_node.get_child(0) as Node3D
 	hero_anim = _find_anim_player(hero_node)
-	HeroTiers.apply_tier(hero_node, logic.hero_level())
+	CustomizationV5.apply_customization(hero_node, custom, logic.hero_level())
 	a11y.apply_outlines(hero_node, a11y.high_contrast)
 	_build_particles()
 	_warm_particles()
 	_build_ui()
 	_start_idle(hero_node, hero_anim, true)
 	_show_title()
-	_play_music("music_title", -10.0)
+	music_v5.play_title()
 	_play_ambient(logic.current_area)
+	if StoryV5.should_show_intro(story_state):
+		_show_story_intro()
 
 
 func _preload_assets() -> void:
@@ -326,7 +362,7 @@ func _save_settings() -> void:
 
 
 func _save_progress() -> void:
-	Progression.save_file(GameLogic.SAVE_PATH, logic.hero, prog.state_dict(), logic.inventory, logic.bosses_defeated, logic.current_area, logic.quests, logic.story_chapter, logic.selected_branch)
+	Progression.save_file(GameLogic.SAVE_PATH, logic.hero, prog.state_dict(), logic.inventory, logic.bosses_defeated, logic.current_area, logic.quests, logic.story_chapter, logic.selected_branch, story_state, modes_bests)
 
 
 ## v4 load: Progression schema (migrates v3 saves). Falls back to a fresh
@@ -336,9 +372,16 @@ func _load_progress_v4() -> void:
 	if data.is_empty():
 		save_loaded = false
 		prog = Progression.new(logic.hero)
+		story_state = StoryV5.default_state()
+		modes_bests = ModesV5.bests_default()
+		custom = CustomizationV5.customization_from_hero(logic.hero)
 		return
 	save_loaded = true
+	# v5 blocks (absent in v4 saves -> defaults; lossless v4->v5 migration).
+	story_state = StoryV5.normalize_state(data.get("story", {}))
+	modes_bests = ModesV5.extract_bests(data)
 	logic.hero = data.get("hero", logic.hero)
+	custom = CustomizationV5.customization_from_hero(logic.hero)
 	logic.inventory = data.get("inventory", {})
 	logic.quests = data.get("quests", [])
 	logic.current_area = String(data.get("current_area", AREA_GLADE))
@@ -366,10 +409,52 @@ func _prog_state() -> Dictionary:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_handle_back()
+		return
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
 		if battle_started and logic and not logic.battle_over() and not get_tree().paused:
-			get_tree().paused = true
 			_show_pause()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_handle_back()
+
+
+func _handle_back() -> void:
+	var flags := {
+		"pause_open": pause_menu != null and is_instance_valid(pause_menu) and pause_menu.visible,
+		"settings_open": settings_panel != null and is_instance_valid(settings_panel) and settings_panel.visible,
+		"shop_open": shop_screen != null and is_instance_valid(shop_screen) and shop_screen.visible,
+		"map_open": map_screen != null and is_instance_valid(map_screen) and map_screen.visible,
+		"story_open": (story_panel != null and is_instance_valid(story_panel) and story_panel.visible) or (ending_panel != null and is_instance_valid(ending_panel) and ending_panel.visible),
+		"hero_open": hero_screen != null and is_instance_valid(hero_screen) and hero_screen.visible,
+		"result_open": result_panel != null and is_instance_valid(result_panel) and result_panel.visible,
+		"in_battle": battle_started and not logic.battle_over(),
+		"title_open": title_panel != null and is_instance_valid(title_panel),
+	}
+	var ctx := PolishV5.context_from_visibility(flags)
+	match PolishV5.back_action(ctx):
+		PolishV5.ACTION_OPEN_PAUSE:
+			_show_pause()
+		PolishV5.ACTION_CLOSE_PANEL:
+			_sfx("ui_back", -5.0)
+			if flags["settings_open"]:
+				settings_panel.visible = false
+			elif flags["pause_open"]:
+				pause_menu.close()
+			elif flags["story_open"]:
+				_skip_story()
+			else:
+				_hide_screens()
+		PolishV5.ACTION_GO_TITLE:
+			if result_panel:
+				result_panel.visible = false
+			_exit_mode()
+			_show_title()
+		_:
+			pass # title/unknown: never instant-exit
 
 # ---------------------------------------------------------------- audio (v3)
 var sfx3d_players: Array[AudioStreamPlayer3D] = []
@@ -414,7 +499,7 @@ func _build_audio() -> void:
 	ambient_player = AudioStreamPlayer.new()
 	ambient_player.bus = "Music"
 	add_child(ambient_player)
-	for key in ["music_battle", "music_title", "music_cavern", "ambient_forest", "ambient_cavern"]:
+	for key in ["music_battle", "music_title", "music_cavern", "music_frost", "music_peak", "music_citadel", "music_boss", "music_map", "ambient_forest", "ambient_cavern"]:
 		var s: Variant = audio_streams.get(key)
 		if s is AudioStreamWAV:
 			(s as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
@@ -469,6 +554,12 @@ func _sfx_at(sfx_name: String, pos: Vector3, vol_db: float = -4.0, pitch: float 
 
 
 func _play_music(track: String, vol_db: float = -13.0) -> void:
+	# v5: MusicV5 owns crossfades (per-area variants + boss + map).
+	# Legacy battle.gd keys ("music_battle"...) translate to MusicV5 keys.
+	if music_v5:
+		var key_map := {"music_battle": "glade", "music_cavern": "cavern", "music_title": "title", "music_frost": "frost", "music_peak": "peak", "music_citadel": "citadel", "music_boss": "boss", "music_map": "map"}
+		music_v5.crossfade_to(String(key_map.get(track, track)), 1.0, vol_db)
+		return
 	var stream: Variant = audio_streams.get(track)
 	if stream == null:
 		if track == "music_cavern":
@@ -494,6 +585,9 @@ func _play_music(track: String, vol_db: float = -13.0) -> void:
 
 
 func _duck_music_for_jingle() -> void:
+	if music_v5:
+		music_v5.duck_for_jingle()
+		return
 	var cur := music_player_b if music_active_b else music_player
 	if not cur.playing:
 		return
@@ -522,44 +616,25 @@ func _set_muted(on: bool) -> void:
 
 
 func _show_pause() -> void:
-	if pause_panel and is_instance_valid(pause_panel):
-		pause_panel.visible = true
-		return
-	pause_panel = PanelContainer.new()
-	pause_panel.process_mode = Node.PROCESS_MODE_ALWAYS
-	pause_panel.anchor_left = 0.5
-	pause_panel.anchor_right = 0.5
-	pause_panel.anchor_top = 0.42
-	pause_panel.anchor_bottom = 0.42
-	pause_panel.offset_left = -300
-	pause_panel.offset_right = 300
-	pause_panel.offset_top = -110
-	pause_panel.offset_bottom = 110
-	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0.05, 0.08, 0.07, 0.95)
-	psb.set_corner_radius_all(20)
-	psb.shadow_size = 10
-	psb.shadow_color = Color(0, 0, 0, 0.55)
-	pause_panel.add_theme_stylebox_override("panel", psb)
-	var vb := VBoxContainer.new()
-	var t := Label.new()
-	t.text = "PAUSED"
-	t.add_theme_font_size_override("font_size", 56)
-	t.add_theme_color_override("font_color", Color(1.0, 0.8, 0.25))
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(t)
-	var s := Label.new()
-	s.text = "Tap to resume"
-	s.add_theme_font_size_override("font_size", 28)
-	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(s)
-	pause_panel.add_child(vb)
-	pause_panel.gui_input.connect(func(ev: InputEvent) -> void:
-		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
-			get_tree().paused = false
-			pause_panel.visible = false
-			_sfx("click"))
-	ui_layer.add_child(pause_panel)
+	# v5: full pause menu (Resume / Settings / Quit to Map).
+	if pause_menu == null or not is_instance_valid(pause_menu):
+		pause_menu = PolishV5.build_pause_menu(ui_layer, {
+			"resume": func() -> void: _sfx("click", -5.0),
+			"settings": func() -> void: _show_settings(),
+			"quit_to_map": func() -> void: _quit_to_map(),
+		})
+		a11y.apply_to_control_tree(pause_menu)
+	pause_menu.open()
+
+
+func _quit_to_map() -> void:
+	_exit_mode()
+	_save_progress()
+	battle_started = false
+	if result_panel:
+		result_panel.visible = false
+	_set_buttons_enabled(false)
+	_show_map()
 
 
 func _process(delta: float) -> void:
@@ -618,13 +693,23 @@ func _process(delta: float) -> void:
 	_update_blob(enemy_node, enemy_blob)
 	if warden_rune and is_instance_valid(warden_rune):
 		warden_rune.rotation.y += delta * 0.9
-	# Low-HP heartbeat vignette.
+	# Low-HP heartbeat vignette (v5: PolishV5 pulse + heartbeat sound).
 	if vignette and logic:
 		var frac := float(logic.hero_hp()) / maxf(1.0, float(logic.hero_max_hp()))
-		if frac < 0.3 and not logic.battle_over():
-			vignette.modulate.a = 0.35 + 0.3 * (0.5 + 0.5 * sin(elapsed * 5.2))
+		var st := PolishV5.low_hp_state(frac)
+		if bool(st.get("active", false)) and not logic.battle_over() and battle_started:
+			vignette.modulate.a = PolishV5.pulse_alpha(frac, elapsed, a11y.reduce_flash if a11y else false)
+			_heartbeat_acc += delta
+			var interval := PolishV5.heartbeat_interval(frac)
+			if interval > 0.0 and _heartbeat_acc >= interval:
+				_heartbeat_acc = 0.0
+				_sfx(PolishV5.HEARTBEAT_SFX, PolishV5.heartbeat_volume_db(frac), PolishV5.HEARTBEAT_PITCH)
 		else:
 			vignette.modulate.a = 0.0
+			_heartbeat_acc = 0.0
+	# v5: boss-rush timer HUD.
+	if active_mode == "boss_rush" and mode_hud and mode_hud.visible:
+		_refresh_mode_hud()
 
 func _update_blob(node: Node3D, blob: MeshInstance3D) -> void:
 	if node == null or blob == null or not is_instance_valid(blob):
@@ -2067,7 +2152,7 @@ func _float_text(text: String, pos: Vector3, color: Color, big: bool = false) ->
 	l.scale = Vector3.ONE * 0.55
 	add_child(l)
 	var tw := create_tween()
-	tw.tween_property(l, "scale", Vector3.ONE * 1.18, 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "scale", Vector3.ONE * PolishV5.crit_pop_scale(big), 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(l, "scale", Vector3.ONE, 0.1)
 	var tw2 := create_tween().set_parallel(true)
 	tw2.tween_property(l, "position:y", pos.y + 1.1, 0.95).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -2483,7 +2568,7 @@ func _show_title() -> void:
 	title_glow_tween.tween_property(t, "modulate", Color(1.25, 1.15, 0.85), 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	title_glow_tween.tween_property(t, "modulate", Color(1.0, 0.82, 0.6), 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var s := Label.new()
-	s.text = "Godot 3D prototype v4"
+	s.text = "Godot 3D prototype v5"
 	s.add_theme_font_size_override("font_size", 26)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(s)
@@ -2517,6 +2602,28 @@ func _show_title() -> void:
 				_show_hero())
 		nav_row.add_child(nb)
 	vb.add_child(nav_row)
+	# v5: quests / modes / customize / settings entry points.
+	var nav2 := HBoxContainer.new()
+	nav2.add_theme_constant_override("separation", 10)
+	for spec in [["Quests", "quests"], ["Modes", "modes"], ["Customize", "custom"], ["Settings", "settings"]]:
+		var nb2 := Button.new()
+		nb2.text = spec[0]
+		nb2.add_theme_font_size_override("font_size", 28)
+		nb2.custom_minimum_size = Vector2(0, 80)
+		nb2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var which2: String = spec[1]
+		nb2.pressed.connect(func() -> void:
+			_sfx("click", -5.0)
+			if which2 == "quests":
+				_show_quests()
+			elif which2 == "modes":
+				_show_modes()
+			elif which2 == "custom":
+				_show_customize()
+			else:
+				_show_settings())
+		nav2.add_child(nb2)
+	vb.add_child(nav2)
 	_refresh_title_area_label()
 	var start_btn := Button.new()
 	start_btn.text = "START BATTLE"
@@ -2548,71 +2655,15 @@ func _show_title() -> void:
 			_sfx("ui_confirm", -4.0)
 			_start_boss_battle())
 		vb.add_child(boss_btn)
-	# v4 accessibility toggles.
-	var a11y_row := HBoxContainer.new()
-	a11y_row.add_theme_constant_override("separation", 10)
-	for spec in [["contrast", "Contrast"], ["text", "Text"], ["flash", "Flash"]]:
-		var ab2 := Button.new()
-		ab2.add_theme_font_size_override("font_size", 24)
-		ab2.custom_minimum_size = Vector2(0, 68)
-		ab2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var key2: String = spec[0]
-		_a11y_btns[key2] = ab2
-		ab2.pressed.connect(func() -> void:
-			if key2 == "contrast":
-				a11y.high_contrast = not a11y.high_contrast
-			elif key2 == "text":
-				a11y.text_size = "large" if a11y.text_size == "normal" else "normal"
-			else:
-				a11y.reduce_flash = not a11y.reduce_flash
-			a11y.save_settings()
-			_refresh_a11y_buttons()
-			a11y.apply_to_control_tree(ui_root)
-			a11y.apply_outlines(hero_node, a11y.high_contrast)
-			if enemy_node and is_instance_valid(enemy_node):
-				a11y.apply_outlines(enemy_node, a11y.high_contrast)
-			_sfx("click", -5.0))
-		a11y_row.add_child(ab2)
-	vb.add_child(a11y_row)
-	_refresh_a11y_buttons()
-	# Volume sliders (Music / SFX buses).
-	for spec in [["Music volume", "music"], ["SFX volume", "sfx"]]:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		var lab := Label.new()
-		lab.text = spec[0]
-		lab.add_theme_font_size_override("font_size", 26)
-		lab.custom_minimum_size = Vector2(220, 0)
-		row.add_child(lab)
-		var slider := HSlider.new()
-		slider.min_value = 0.0
-		slider.max_value = 1.0
-		slider.step = 0.05
-		slider.value = music_vol if spec[1] == "music" else sfx_vol
-		slider.custom_minimum_size = Vector2(0, 56)
-		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var which: String = spec[1]
-		slider.value_changed.connect(func(val: float) -> void:
-			if which == "music":
-				music_vol = val
-			else:
-				sfx_vol = val
-				_sfx("click", -6.0)
-			_apply_bus_volumes()
-			_save_settings())
-		row.add_child(slider)
-		vb.add_child(row)
-	var mute_btn := Button.new()
-	mute_btn.text = "Sound OFF" if muted else "Sound ON"
-	mute_btn.add_theme_font_size_override("font_size", 28)
-	mute_btn.custom_minimum_size = Vector2(0, 72)
-	mute_btn.pressed.connect(func() -> void:
-		_set_muted(not muted)
-		mute_btn.text = "Sound OFF" if muted else "Sound ON"
-		_refresh_top_bar()
-		if not muted:
-			_sfx("ui_confirm", -5.0))
-	vb.add_child(mute_btn)
+	# v5: accessibility/audio/speed consolidated into the Settings panel.
+	var settings_btn := Button.new()
+	settings_btn.text = "Settings (sound · display · speed)"
+	settings_btn.add_theme_font_size_override("font_size", 28)
+	settings_btn.custom_minimum_size = Vector2(0, 76)
+	settings_btn.pressed.connect(func() -> void:
+		_sfx("click", -5.0)
+		_show_settings())
+	vb.add_child(settings_btn)
 	var reset_btn := Button.new()
 	reset_btn.text = "Reset save"
 	reset_btn.add_theme_font_size_override("font_size", 26)
@@ -2637,7 +2688,7 @@ func _show_title() -> void:
 		_sfx("ui_back", -4.0))
 	vb.add_child(reset_btn)
 	var ver := Label.new()
-	ver.text = "Prototype v4 — 5 areas · bosses · map · shop"
+	ver.text = "Prototype v5 — story · quests · modes · customize"
 	ver.add_theme_font_size_override("font_size", 22)
 	ver.add_theme_color_override("font_color", Color(0.75, 0.78, 0.8))
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2697,6 +2748,7 @@ func _begin_from_title(variant: String = "") -> void:
 		logic.stage_area_battle(logic_area)
 	_refresh_top_bar()
 	_new_battle()
+	_show_area_banner(variant)
 
 
 func _set_buttons_enabled(on: bool) -> void:
@@ -2710,7 +2762,7 @@ func _set_buttons_enabled(on: bool) -> void:
 		_update_cooldown_ui("potion", 0 if logic.can_use_potion() else 1, 1, logic.can_use_potion())
 
 # ---------------------------------------------------------------- battle flow
-func _new_battle(boss: bool = false) -> void:
+func _new_battle(boss: bool = false, staged: bool = false) -> void:
 	boss_mode = boss
 	boss_enraged_visual = false
 	_kill_idles()
@@ -2733,7 +2785,7 @@ func _new_battle(boss: bool = false) -> void:
 	hero_node.position = hero_home
 	hero_node.rotation = Vector3.ZERO
 	hero_node.scale = Vector3.ONE
-	if not boss:
+	if not boss and not staged:
 		logic.start_battle()
 	prog.apply_battle_buffs()
 	battle_started = true
@@ -2744,7 +2796,10 @@ func _new_battle(boss: bool = false) -> void:
 		enemy_hp_holder.visible = true
 		enemy_hp_text.visible = true
 	combo = 0
+	if combo_tracker:
+		combo_tracker.reset_all()
 	_update_combo_label()
+	_last_enemy_id = logic.current_enemy_id()
 	var ename: String = logic.enemy_name()
 	var eid: String = logic.current_enemy_id()
 	var path: String = _enemy_asset(eid)
@@ -2757,7 +2812,10 @@ func _new_battle(boss: bool = false) -> void:
 	_start_idle(enemy_node, enemy_anim, false)
 	if eid in ["moss_slime", "frost_slime"]:
 		_start_slime_squash()
-	_play_music("music_cavern" if stage_area == AREA_CAVES else "music_battle", -13.0)
+	if music_v5:
+		music_v5.crossfade_for_area(stage_area, boss)
+	else:
+		_play_music("music_cavern" if stage_area == AREA_CAVES else "music_battle", -13.0)
 	_sfx(_enemy_attack_sfx(eid), -10.0, 0.75)
 	banner_label.text = ""
 	next_button.visible = false
@@ -2786,6 +2844,10 @@ func _boss_intro(ename: String) -> void:
 	_sfx("explosion", -6.0, 0.6)
 	banner_label.text = "⚔ BOSS ⚔"
 	_show_turn("%s  Lv %d" % [ename, _enemy_level()])
+	# v5: boss taunt in the battle log.
+	var taunt := StoryV5.boss_taunt(StoryV5.boss_kind_id(logic.bosses_defeated), logic.bosses_defeated)
+	if taunt != "":
+		logic.push_log("%s: \"%s\"" % [ename, taunt])
 	var home_cam := cam_base_pos
 	cam_base_pos = Vector3(2.6, 1.5, 4.6)
 	cam_look = Vector3(1.2, 1.6, 0.0)
@@ -2845,7 +2907,7 @@ func _refresh_ui(reset_ghost: bool = false) -> void:
 	else:
 		enemy_hp_text.text = "Enemy HP  %d / %d" % [logic.enemy_hp(), logic.enemy_max_hp()]
 	_set_hp(hero_hp_bar, hero_hp_ghost, logic.hero_hp(), logic.hero_max_hp())
-	hero_hp_text.text = "Ash the Wanderer  Lv %d   HP %d / %d   Potions %d   Elixirs %d" % [logic.hero_level(), logic.hero_hp(), logic.hero_max_hp(), logic.hero_potions(), int(logic.hero.get("elixirs", 0))]
+	hero_hp_text.text = "%s  Lv %d   HP %d / %d   Potions %d   Elixirs %d" % [String(logic.hero.get("name", "Ash the Wanderer")), logic.hero_level(), logic.hero_hp(), logic.hero_max_hp(), logic.hero_potions(), int(logic.hero.get("elixirs", 0))]
 	if xp_bar:
 		var xp := prog.xp_progress(logic.hero)
 		xp_bar.value = float(xp.get("fraction", 0.0)) * 100.0
@@ -2926,12 +2988,14 @@ func _enter_area_variant(variant: String) -> void:
 		_show_turn("%s is locked — defeat the previous boss!" % _area_display_name(variant))
 		_sfx("ui_back", -5.0)
 		return
+	_exit_mode()
 	_fade_to(func() -> void:
 		_build_stage_for_area(variant)
 		logic.stage_area_battle(logic_area)
 		_save_progress()
 		_refresh_top_bar()
-		_new_battle())
+		_new_battle()
+		_show_area_banner(variant))
 
 
 ## Fade to black, run action, fade back (v4 transitions).
@@ -2966,15 +3030,20 @@ func _on_next() -> void:
 	_sfx("ui_confirm", -5.0)
 	if result_panel:
 		result_panel.visible = false
+	if active_mode != "":
+		_mode_next()
+		return
 	logic.start_next()
 	_new_battle()
 
 
 # ---------------------------------------------------------------- v4 screens
 func _hide_screens() -> void:
-	for s in [map_screen, shop_screen, hero_screen]:
+	for s in [map_screen, shop_screen, hero_screen, quest_panel, modes_panel, custom_panel, story_panel, ending_panel]:
 		if s and is_instance_valid(s):
 			s.visible = false
+	if settings_panel and is_instance_valid(settings_panel):
+		settings_panel.visible = false
 	if levelup_panel and is_instance_valid(levelup_panel):
 		levelup_panel.visible = false
 
@@ -2989,7 +3058,8 @@ func _show_map() -> void:
 			_enter_area_variant(_logic_id(area_id)))
 		map_screen.closed.connect(func() -> void:
 			map_screen.visible = false
-			_sfx("ui_back", -5.0))
+			_sfx("ui_back", -5.0)
+			_music_for_context())
 		map_screen.allocate_requested.connect(_on_allocate)
 		map_screen.levelup_closed.connect(func() -> void:
 			if levelup_panel:
@@ -3002,6 +3072,8 @@ func _show_map() -> void:
 	map_screen.visible = true
 	BattleFx.fade_transition(map_screen, true)
 	_sfx("click", -5.0)
+	if music_v5:
+		music_v5.play_map()
 
 
 func _show_shop() -> void:
@@ -3037,6 +3109,10 @@ func _show_shop() -> void:
 	shop_screen.visible = true
 	BattleFx.fade_transition(shop_screen, true)
 	_sfx("click", -5.0)
+	# v5: rotating area-aware merchant greeting.
+	story_state = StoryV5.note_shop_visit(story_state)
+	shop_screen.show_message("Merchant: \"%s\"" % StoryV5.merchant_line(_prog_id(logic.current_area), int(story_state.get("shop_visits", 1))))
+	_save_progress()
 
 
 func _show_hero() -> void:
@@ -3131,6 +3207,30 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 		title.text = "DEFEATED"
 		title.add_theme_color_override("font_color", Color(0.95, 0.4, 0.35))
 	vb.add_child(title)
+	# v5: flavor line + quest/mode notes.
+	var flavor := Label.new()
+	flavor.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	flavor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	flavor.add_theme_font_size_override("font_size", 28)
+	flavor.add_theme_color_override("font_color", Color(0.85, 0.9, 0.85))
+	flavor.text = StoryV5.victory_line(int(story_state.get("battles", 0))) if logic.victory() else StoryV5.defeat_line(int(story_state.get("battles", 0)))
+	vb.add_child(flavor)
+	for note in _quest_notes:
+		var nl := Label.new()
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		nl.add_theme_font_size_override("font_size", 28)
+		nl.add_theme_color_override("font_color", Color(0.6, 1.0, 0.75))
+		nl.text = String(note)
+		vb.add_child(nl)
+	if _mode_note != "":
+		var ml := Label.new()
+		ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ml.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ml.add_theme_font_size_override("font_size", 30)
+		ml.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+		ml.text = _mode_note
+		vb.add_child(ml)
 	if logic.victory():
 		var gold_gain := logic.hero_gold() - _pre_gold
 		var gem_gain := logic.hero_gems() - _pre_gems
@@ -3174,7 +3274,14 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 		b.pressed.connect(fn)
 		vb.add_child(b)
 		return b
-	if logic.victory():
+	if active_mode != "":
+		if _mode_run_active():
+			mk_btn.call(_mode_next_label(), Color(0.85, 0.45, 0.08), _on_next)
+		mk_btn.call("End Run", Color(0.35, 0.2, 0.14), func() -> void:
+			result_panel.visible = false
+			_exit_mode()
+			_show_modes())
+	elif logic.victory():
 		mk_btn.call("Next Foe", Color(0.85, 0.45, 0.08), _on_next)
 		if int(logic.hero.get("total_victories", 0)) >= 3:
 			mk_btn.call("⚔ Challenge Boss", Color(0.55, 0.2, 0.55), func() -> void:
@@ -3182,6 +3289,10 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 				_start_boss_battle())
 	else:
 		mk_btn.call("Rest and Retry", Color(0.85, 0.45, 0.08), _on_next)
+	if StoryV5.is_finale_complete(story_state) and not bool(story_state.get("ending_seen", false)):
+		mk_btn.call("★ The Ending ★", Color(0.75, 0.6, 0.15), func() -> void:
+			result_panel.visible = false
+			_show_ending())
 	mk_btn.call("World Map", Color(0.3, 0.45, 0.75), func() -> void:
 		result_panel.visible = false
 		_show_map())
@@ -3215,9 +3326,10 @@ func _on_action(key: String) -> void:
 	if logic.battle_over():
 		prog.clear_battle_buffs()
 		var boss_result: Dictionary = {}
-		if logic.victory() and boss_mode:
+		if logic.victory() and boss_mode and active_mode == "":
 			boss_result = prog.on_boss_victory(_prog_id(logic.current_area))
 			logic.set_critical_chance(prog.effective_crit_chance())
+		_on_battle_finished()
 		_save_progress()
 		_show_result_panel(boss_result)
 	else:
@@ -3230,8 +3342,10 @@ func _play_event(ev: Dictionary) -> void:
 	match kind:
 		"hero_strike":
 			await _anim_strike(hero_node, enemy_node, enemy_home, ev)
+			_mode_crit_heal(ev)
 		"hero_fireburst":
 			await _anim_fireburst(ev)
+			_mode_crit_heal(ev)
 		"hero_evade":
 			await _anim_evade()
 		"hero_defend":
@@ -3305,7 +3419,7 @@ func _play_event(ev: Dictionary) -> void:
 			_sfx("levelup", -3.0)
 			_float_text("LEVEL UP!", hero_home + Vector3(0, 2.6, 0), Color(1.0, 0.85, 0.3), true)
 			_burst_at(heal_particles, hero_home + Vector3(0, 1.4, 0))
-			HeroTiers.apply_tier(hero_node, logic.hero_level())
+			CustomizationV5.apply_customization(hero_node, custom, logic.hero_level())
 			await get_tree().create_timer(0.7).timeout
 		_:
 			await get_tree().create_timer(0.25).timeout
@@ -3352,11 +3466,14 @@ func _update_combo_label() -> void:
 	if combo_label == null:
 		return
 	if combo >= 2:
-		combo_label.text = "COMBO x%d" % combo
+		var milestone := combo_tracker.consume_milestone() if combo_tracker else ""
+		combo_label.text = milestone if milestone != "" else "COMBO x%d" % combo
+		combo_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3) if milestone != "" else Color(1.0, 0.72, 0.2))
 		combo_label.modulate.a = 1.0
 		combo_label.pivot_offset = combo_label.size * 0.5
+		var pop := 1.6 if milestone != "" else 1.3
 		var tw := create_tween()
-		tw.tween_property(combo_label, "scale", Vector2.ONE * 1.3, 0.08)
+		tw.tween_property(combo_label, "scale", Vector2.ONE * pop, 0.08)
 		tw.tween_property(combo_label, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	else:
 		combo_label.modulate.a = 0.0
@@ -3406,11 +3523,18 @@ func _anim_strike(attacker: Node3D, defender: Node3D, defender_home: Vector3, ev
 	else:
 		_sfx_at("hit", defender_home + Vector3(0, 1.1, 0), -4.0)
 	if hero_attacking and dmg > 0:
-		combo += 1
+		if combo_tracker:
+			combo_tracker.register_hit(crit)
+			combo = combo_tracker.count
+		else:
+			combo += 1
 		_update_combo_label()
 		_shake_enemy_hp()
+		_sword_trail()
 	elif not hero_attacking and dmg > 0:
 		combo = 0
+		if combo_tracker:
+			combo_tracker.register_miss_or_enemy_turn()
 		_update_combo_label()
 		_flash_hit_vignette()
 		_sfx("hero_hurt", -5.0)
@@ -3476,7 +3600,11 @@ func _anim_fireburst(ev: Dictionary) -> void:
 	orb.queue_free()
 	trail.queue_free()
 	_sfx_at("explosion", target, -2.0)
-	combo += 1
+	if combo_tracker:
+		combo_tracker.register_hit(bool(ev.get("critical", false)))
+		combo = combo_tracker.count
+	else:
+		combo += 1
 	_update_combo_label()
 	_shake_enemy_hp()
 	_burst_at(burst_particles, target)
@@ -3491,7 +3619,7 @@ func _anim_fireburst(ev: Dictionary) -> void:
 	ftw.tween_callback(flash.queue_free)
 	_flash(enemy_node, Color(1.0, 0.45, 0.1))
 	var crit: bool = ev.get("critical", false)
-	_float_text(("CRITICAL " if crit else "") + "%d" % int(ev.get("damage", 0)), enemy_home + Vector3(0, 2.2, 0), Color(1.0, 0.6, 0.2), crit)
+	_float_text(("CRITICAL " if crit else "") + "%d" % int(ev.get("damage", 0)), enemy_home + Vector3(0, 2.2, 0), PolishV5.damage_color(crit) if crit else Color(1.0, 0.6, 0.2), crit)
 	if crit:
 		_camera_punch()
 	await _hit_stop(0.07)
@@ -3633,3 +3761,577 @@ func _set_silhouette(on: bool, char_color: Color, bg_color: Color) -> void:
 		env.fog_enabled = true
 		sun_light.visible = true
 		rim_light.visible = true
+
+# ===========================================================================
+# v5 systems: story/quests, modes, customization, settings, polish hooks
+# ===========================================================================
+
+func _v5_panel(title_text: String, width: float = 840.0, height: float = 1200.0) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.anchor_left = 0.5
+	p.anchor_right = 0.5
+	p.anchor_top = 0.5
+	p.anchor_bottom = 0.5
+	p.offset_left = -width * 0.5
+	p.offset_right = width * 0.5
+	p.offset_top = -height * 0.5
+	p.offset_bottom = height * 0.5
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(0.05, 0.09, 0.07, 0.97)
+	psb.border_color = Color(1.0, 0.75, 0.3)
+	psb.set_border_width_all(3)
+	psb.set_corner_radius_all(20)
+	psb.shadow_size = 10
+	psb.shadow_color = Color(0, 0, 0, 0.55)
+	p.add_theme_stylebox_override("panel", psb)
+	var vb := VBoxContainer.new()
+	vb.name = "VB"
+	vb.add_theme_constant_override("separation", 14)
+	var t := Label.new()
+	t.text = title_text
+	t.add_theme_font_size_override("font_size", 52)
+	t.add_theme_color_override("font_color", Color(1.0, 0.62, 0.1))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(t)
+	p.add_child(vb)
+	ui_layer.add_child(p)
+	return p
+
+
+func _v5_btn(text: String, color: Color, fn: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.add_theme_font_size_override("font_size", 32)
+	b.custom_minimum_size = Vector2(0, 92)
+	_style_btn(b, color)
+	b.pressed.connect(fn)
+	return b
+
+
+func _v5_label(text: String, size: int = 30, color: Color = Color.WHITE) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+
+func _music_for_context() -> void:
+	if music_v5 == null:
+		return
+	if title_panel and is_instance_valid(title_panel) and title_panel.visible:
+		music_v5.play_title()
+	elif battle_started:
+		music_v5.crossfade_for_area(stage_area, boss_mode)
+	else:
+		music_v5.play_title()
+
+
+func _show_area_banner(variant: String) -> void:
+	if ui_layer == null:
+		return
+	var area_name := _area_display_name(variant)
+	var sub := StoryV5.area_intro(_prog_id(_logic_area_for_variant(variant)))
+	PolishV5.play_area_banner(ui_layer, area_name, sub, a11y.reduce_flash if a11y else false)
+
+
+func _sword_trail() -> void:
+	# v5: sword trail burst in the hero's tier trail color.
+	var color := CustomizationV5.trail_color_for_level(logic.hero_level())
+	var trail := _make_burst(color, 14, 0.35, 0.05)
+	trail.position = hero_home + Vector3(0.6, 1.25, 0)
+	trail.one_shot = true
+	trail.emitting = true
+	var tw := create_tween()
+	tw.tween_interval(0.45)
+	tw.tween_callback(trail.queue_free)
+
+
+func _mode_crit_heal(ev: Dictionary) -> void:
+	if active_mode != "daily" or not bool(ev.get("critical", false)):
+		return
+	var healed := logic.mode_heal(ModesV5.modifier_crit_heal(String(daily_run.get("modifier", "")), int(ev.get("damage", 0))))
+	if healed > 0:
+		_float_text("+%d" % healed, hero_home + Vector3(0, 2.3, 0), Color(0.5, 1.0, 0.6))
+		_burst_at(heal_particles, hero_home + Vector3(0, 1.2, 0))
+		_refresh_ui()
+
+
+# ---------------------------------------------------------------- story UI
+func _show_story_intro() -> void:
+	_story_ending = false
+	_story_page = 0
+	_render_story_panel()
+
+
+func _show_ending() -> void:
+	_story_ending = true
+	_story_page = 0
+	_render_story_panel()
+
+
+func _skip_story() -> void:
+	if story_panel and is_instance_valid(story_panel):
+		story_panel.visible = false
+	if ending_panel and is_instance_valid(ending_panel):
+		ending_panel.visible = false
+	if _story_ending:
+		story_state = StoryV5.mark_ending_seen(story_state)
+	else:
+		story_state = StoryV5.mark_intro_seen(story_state, true)
+	_save_progress()
+
+
+func _render_story_panel() -> void:
+	var panels: Array = StoryV5.ENDING_PANELS if _story_ending else StoryV5.INTRO_PANELS
+	var panel_ref := ending_panel if _story_ending else story_panel
+	if panel_ref == null or not is_instance_valid(panel_ref):
+		panel_ref = _v5_panel("★ THE END ★" if _story_ending else "EMBER QUEST", 840.0, 1100.0)
+		if _story_ending:
+			ending_panel = panel_ref
+		else:
+			story_panel = panel_ref
+	var vb: VBoxContainer = panel_ref.get_node("VB")
+	for c in vb.get_children():
+		if c is Label and (c as Label).text in ["★ THE END ★", "EMBER QUEST"]:
+			continue
+		c.queue_free()
+	var page: Dictionary = panels[clampi(_story_page, 0, panels.size() - 1)]
+	var pt := _v5_label(String(page.get("title", "")), 44, Color(1.0, 0.85, 0.35))
+	pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(pt)
+	var body := _v5_label(String(page.get("body", "")), 34)
+	body.custom_minimum_size = Vector2(0, 420)
+	vb.add_child(body)
+	var dots := _v5_label("%d / %d" % [_story_page + 1, panels.size()], 26, Color(0.75, 0.8, 0.85))
+	dots.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(dots)
+	var last := _story_page >= panels.size() - 1
+	vb.add_child(_v5_btn("Begin the Adventure!" if (last and not _story_ending) else ("Credits" if last else "Next"), Color(0.85, 0.45, 0.08), func() -> void:
+		_sfx("ui_confirm", -5.0)
+		if last:
+			if _story_ending:
+				_render_credits()
+			else:
+				_skip_story()
+		else:
+			_story_page += 1
+			_render_story_panel()))
+	vb.add_child(_v5_btn("Skip", Color(0.35, 0.2, 0.14), func() -> void:
+		_sfx("ui_back", -5.0)
+		_skip_story()))
+	panel_ref.visible = true
+	BattleFx.fade_transition(panel_ref, true)
+	a11y.apply_to_control_tree(panel_ref)
+
+
+func _render_credits() -> void:
+	var vb: VBoxContainer = ending_panel.get_node("VB")
+	for c in vb.get_children():
+		if c is Label and (c as Label).text == "★ THE END ★":
+			continue
+		c.queue_free()
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 640)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", 10)
+	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for line in StoryV5.CREDITS_LINES:
+		var l := _v5_label(String(line), 28)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lines.add_child(l)
+	scroll.add_child(lines)
+	vb.add_child(scroll)
+	vb.add_child(_v5_btn("Back to the Adventure", Color(0.85, 0.45, 0.08), func() -> void:
+		_sfx("ui_confirm", -5.0)
+		_skip_story()))
+	a11y.apply_to_control_tree(ending_panel)
+
+
+# ---------------------------------------------------------------- quest log
+func _show_quests() -> void:
+	if quest_panel == null or not is_instance_valid(quest_panel):
+		quest_panel = _v5_panel("QUEST LOG", 860.0, 1500.0)
+	var vb: VBoxContainer = quest_panel.get_node("VB")
+	for c in vb.get_children():
+		if c is Label and (c as Label).text == "QUEST LOG":
+			continue
+		c.queue_free()
+	var claimable := StoryV5.claimable_quests(story_state)
+	if not claimable.is_empty():
+		vb.add_child(_v5_btn("Claim %d reward(s)" % claimable.size(), Color(0.75, 0.6, 0.15), func() -> void:
+			var res := StoryV5.claim_all_rewards(story_state)
+			story_state = res["state"]
+			logic.hero = StoryV5.apply_reward_to_hero(logic.hero, res.get("reward", {}), claimable.size())
+			_sfx("coin", -3.0)
+			_sfx("levelup", -5.0)
+			_save_progress()
+			_refresh_ui()
+			_show_quests()))
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 980)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", 8)
+	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for line in StoryV5.quest_log_lines(story_state):
+		var l := _v5_label(String(line), 28)
+		lines.add_child(l)
+	scroll.add_child(lines)
+	vb.add_child(scroll)
+	vb.add_child(_v5_btn("Close", Color(0.35, 0.2, 0.14), func() -> void:
+		quest_panel.visible = false
+		_sfx("ui_back", -5.0)))
+	quest_panel.visible = true
+	BattleFx.fade_transition(quest_panel, true)
+	a11y.apply_to_control_tree(quest_panel)
+
+
+# ---------------------------------------------------------------- customize
+func _show_customize() -> void:
+	if custom_panel == null or not is_instance_valid(custom_panel):
+		var holder := Control.new()
+		holder.set_anchors_preset(Control.PRESET_FULL_RECT)
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ui_layer.add_child(holder)
+		custom_panel = CustomizationV5.build_customization_panel(holder, custom, func(updated: Dictionary) -> void:
+			custom = CustomizationV5.normalize_customization(updated)
+			CustomizationV5.apply_to_hero(logic.hero, custom)
+			CustomizationV5.apply_customization(hero_node, custom, logic.hero_level())
+			_sfx("click", -5.0)
+			_save_progress()
+			_refresh_ui()
+			_refresh_title_save_label())
+		# Center the panel (builder leaves anchors unset).
+		custom_panel.anchor_left = 0.5
+		custom_panel.anchor_right = 0.5
+		custom_panel.anchor_top = 0.5
+		custom_panel.anchor_bottom = 0.5
+		custom_panel.offset_left = -430
+		custom_panel.offset_right = 430
+		custom_panel.offset_top = -560
+		custom_panel.offset_bottom = 560
+		# Wrap with a close button under the panel content.
+		var close_btn := _v5_btn("Done", Color(0.85, 0.45, 0.08), func() -> void:
+			custom_panel.visible = false
+			_sfx("ui_confirm", -5.0))
+		var vb: VBoxContainer = null
+		for child in custom_panel.get_children():
+			if child is VBoxContainer:
+				vb = child as VBoxContainer
+				break
+		if vb:
+			vb.add_child(close_btn)
+		else:
+			custom_panel.add_child(close_btn)
+		a11y.apply_to_control_tree(custom_panel)
+	else:
+		CustomizationV5.refresh_customization_panel(custom_panel, custom)
+	custom_panel.visible = true
+	BattleFx.fade_transition(custom_panel, true)
+
+
+# ---------------------------------------------------------------- settings
+func _settings_state() -> Dictionary:
+	return PolishV5.merge_settings_state(
+		{"muted": muted, "speed": speed_mult, "music_vol": music_vol, "sfx_vol": sfx_vol},
+		{"high_contrast": a11y.high_contrast, "text_size": a11y.text_size, "reduce_flash": a11y.reduce_flash})
+
+
+func _apply_setting(key: String, value: Variant) -> void:
+	match key:
+		"music_vol":
+			music_vol = clampf(float(value), 0.0, 1.0)
+			_apply_bus_volumes()
+		"sfx_vol":
+			sfx_vol = clampf(float(value), 0.0, 1.0)
+			_apply_bus_volumes()
+			_sfx("click", -6.0)
+		"muted":
+			_set_muted(bool(value))
+		"speed":
+			speed_mult = clampf(float(value), 1.0, 2.0)
+			Engine.time_scale = speed_mult
+		"high_contrast":
+			a11y.high_contrast = bool(value)
+			a11y.apply_to_control_tree(ui_root)
+			a11y.apply_outlines(hero_node, a11y.high_contrast)
+			if enemy_node and is_instance_valid(enemy_node):
+				a11y.apply_outlines(enemy_node, a11y.high_contrast)
+		"text_size":
+			a11y.text_size = String(value)
+			a11y.apply_to_control_tree(ui_root)
+		"reduce_flash":
+			a11y.reduce_flash = bool(value)
+	_save_settings()
+	a11y.save_settings()
+	_refresh_top_bar()
+	_refresh_a11y_buttons()
+
+
+func _show_settings() -> void:
+	if settings_panel == null or not is_instance_valid(settings_panel):
+		settings_panel = PolishV5.build_settings_panel(ui_layer, _settings_state(), {
+			"setting_changed": func(key: String, value: Variant) -> void: _apply_setting(key, value),
+			"closed": func() -> void: _sfx("ui_back", -5.0),
+		})
+		a11y.apply_to_control_tree(settings_panel)
+	else:
+		settings_panel.refresh(_settings_state())
+	settings_panel.visible = true
+	BattleFx.fade_transition(settings_panel, true)
+
+
+# ---------------------------------------------------------------- modes UI
+func _show_modes() -> void:
+	if modes_panel == null or not is_instance_valid(modes_panel):
+		modes_panel = _v5_panel("CHALLENGE MODES", 860.0, 1450.0)
+	var vb: VBoxContainer = modes_panel.get_node("VB")
+	for c in vb.get_children():
+		if c is Label and (c as Label).text == "CHALLENGE MODES":
+			continue
+		c.queue_free()
+	var prog_state := prog.state_dict()
+	for mode_def in ModesV5.MODES:
+		var mid := String(mode_def.get("id", ""))
+		var unlocked := ModesV5.mode_unlocked(mid, prog_state)
+		var label := "%s — %s" % [String(mode_def.get("name", mid)), String(mode_def.get("desc", ""))]
+		if not unlocked:
+			label += "  (%s)" % ModesV5.mode_lock_hint(mid, prog_state)
+		var b := _v5_btn(label, Color(0.85, 0.45, 0.08) if unlocked else Color(0.3, 0.3, 0.32), func() -> void:
+			if not ModesV5.mode_unlocked(mid, prog.state_dict()):
+				_sfx("ui_back", -5.0)
+				return
+			_sfx("ui_confirm", -4.0)
+			modes_panel.visible = false
+			if mid == "endless":
+				_start_endless()
+			elif mid == "daily":
+				_start_daily()
+			else:
+				_start_boss_rush())
+		b.disabled = not unlocked
+		vb.add_child(b)
+	var daily := ModesV5.daily_sequence(ModesV5.daily_today())
+	vb.add_child(_v5_label("Today's Daily: %s — %s" % [String(daily.get("modifier", "")), ModesV5.modifier_description(String(daily.get("modifier", "")))], 28, Color(1.0, 0.85, 0.35)))
+	var bests_title := _v5_label("★ LOCAL BESTS ★", 34, Color(1.0, 0.85, 0.35))
+	bests_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(bests_title)
+	for line in ModesV5.bests_lines(modes_bests):
+		vb.add_child(_v5_label(String(line), 28))
+	vb.add_child(_v5_btn("Close", Color(0.35, 0.2, 0.14), func() -> void:
+		modes_panel.visible = false
+		_sfx("ui_back", -5.0)))
+	modes_panel.visible = true
+	BattleFx.fade_transition(modes_panel, true)
+	a11y.apply_to_control_tree(modes_panel)
+
+
+func _ensure_mode_hud() -> void:
+	if mode_hud and is_instance_valid(mode_hud):
+		return
+	mode_hud = Label.new()
+	mode_hud.add_theme_font_size_override("font_size", 34)
+	mode_hud.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	mode_hud.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mode_hud.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	mode_hud.offset_left = -400
+	mode_hud.offset_right = 400
+	mode_hud.offset_top = 405
+	mode_hud.offset_bottom = 470
+	mode_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_layer.add_child(mode_hud)
+
+
+func _refresh_mode_hud() -> void:
+	_ensure_mode_hud()
+	match active_mode:
+		"endless":
+			mode_hud.text = "ENDLESS  Wave %d   Score %d" % [int(endless_run.get("wave", 1)), int(endless_run.get("score", 0))]
+			mode_hud.visible = true
+		"daily":
+			mode_hud.text = "DAILY %s  Foe %d/%d · %s" % [String(daily_run.get("date", "")), int(daily_run.get("index", 0)) + 1, ModesV5.DAILY_ENEMY_COUNT, String(daily_run.get("modifier", ""))]
+			mode_hud.visible = true
+		"boss_rush":
+			var t: Dictionary = rush_run.get("timer", {})
+			mode_hud.text = "BOSS RUSH  Boss %d/%d   %s" % [int(rush_run.get("index", 0)) + 1, ModesV5.BOSS_ORDER.size(), ModesV5.format_time(ModesV5.timer_elapsed_ms(t, Time.get_ticks_msec()))]
+			mode_hud.visible = true
+		_:
+			mode_hud.visible = false
+
+
+func _stage_mode_enemy(foe: Dictionary, is_boss: bool) -> void:
+	logic.enemy = foe
+	logic.current_area = String(foe.get("area_id", logic.current_area))
+	logic._reset_battle_fields()
+	logic.set("_battle_prepared", true)
+	logic._log_lines = ["%s blocks the path!" % String(foe.get("name", "A foe"))]
+	var variant := _variant_for_logic_area(logic.current_area)
+	if variant != stage_area:
+		_build_stage_for_area(variant)
+	_refresh_top_bar()
+	_refresh_mode_hud()
+	_new_battle(is_boss, true)
+	if enemy_node and is_instance_valid(enemy_node):
+		var sm := float(foe.get("scale_mult", 1.0))
+		if sm != 1.0:
+			enemy_node.scale = Vector3.ONE * sm
+
+
+func _variant_for_logic_area(logic_area: String) -> String:
+	# Stage variants mirror logic areas (night glade is cosmetic-only).
+	return logic_area
+
+
+func _mode_run_active() -> bool:
+	match active_mode:
+		"endless":
+			return not bool(endless_run.get("finished", false))
+		"daily":
+			return not bool(daily_run.get("finished", false))
+		"boss_rush":
+			return not bool(rush_run.get("finished", false))
+	return false
+
+
+func _mode_next_label() -> String:
+	match active_mode:
+		"endless":
+			return "Next Wave"
+		"daily":
+			return "Next Foe"
+		"boss_rush":
+			return "Next Boss"
+	return "Next"
+
+
+func _start_endless() -> void:
+	_exit_mode()
+	active_mode = "endless"
+	endless_run = ModesV5.endless_run_new(rng.randi())
+	_hide_screens()
+	if title_panel and is_instance_valid(title_panel):
+		title_panel.queue_free()
+		title_panel = null
+	if title_glow_tween:
+		title_glow_tween.kill()
+	var foe := ModesV5.endless_build_enemy(1, int(endless_run["seed"]))
+	_stage_mode_enemy(foe, false)
+	_show_turn("Endless — Wave 1!")
+
+
+func _start_daily() -> void:
+	_exit_mode()
+	active_mode = "daily"
+	daily_run = ModesV5.daily_run_new(ModesV5.daily_today())
+	var mod := String(daily_run.get("modifier", ""))
+	logic.mode_crit_mult = ModesV5.modifier_damage_mult(mod, true)
+	logic.mode_block_potion = not ModesV5.modifier_allows_potion(mod)
+	logic.mode_block_defend = not ModesV5.modifier_allows_defend(mod)
+	logic.mode_quick_cd_override = ModesV5.modifier_quick_strike_cooldown(mod)
+	_hide_screens()
+	if title_panel and is_instance_valid(title_panel):
+		title_panel.queue_free()
+		title_panel = null
+	if title_glow_tween:
+		title_glow_tween.kill()
+	var foe := ModesV5.daily_build_enemy(String(daily_run["date"]), 0)
+	_stage_mode_enemy(foe, false)
+	_show_turn("Daily Challenge: %s" % mod)
+
+
+func _start_boss_rush() -> void:
+	_exit_mode()
+	active_mode = "boss_rush"
+	rush_run = ModesV5.boss_rush_run_new(logic.hero_level(), Time.get_ticks_msec())
+	_hide_screens()
+	if title_panel and is_instance_valid(title_panel):
+		title_panel.queue_free()
+		title_panel = null
+	if title_glow_tween:
+		title_glow_tween.kill()
+	var foe := ModesV5.boss_rush_build_enemy(0, logic.hero_level())
+	_stage_mode_enemy(foe, true)
+
+
+func _mode_next() -> void:
+	match active_mode:
+		"endless":
+			var wave := int(endless_run.get("wave", 1))
+			var foe := ModesV5.endless_build_enemy(wave, int(endless_run["seed"]))
+			_stage_mode_enemy(foe, ModesV5.endless_wave_kind(wave) == "boss")
+		"daily":
+			var foe2 := ModesV5.daily_build_enemy(String(daily_run["date"]), int(daily_run.get("index", 0)))
+			_stage_mode_enemy(foe2, false)
+		"boss_rush":
+			var foe3 := ModesV5.boss_rush_build_enemy(int(rush_run.get("index", 0)), logic.hero_level())
+			_stage_mode_enemy(foe3, true)
+
+
+func _exit_mode() -> void:
+	if active_mode == "":
+		return
+	active_mode = ""
+	endless_run = {}
+	daily_run = {}
+	rush_run = {}
+	logic.clear_mode_modifiers()
+	_refresh_mode_hud()
+
+
+func _on_battle_finished() -> void:
+	# v5: story quests + mode bookkeeping at battle end.
+	story_state = StoryV5.note_battle(story_state)
+	_quest_notes = []
+	_mode_note = ""
+	if active_mode != "":
+		_on_mode_battle_finished()
+		return
+	if logic.victory():
+		var res := StoryV5.on_victory(story_state, _last_enemy_id, _prog_id(logic.current_area), StoryV5.BOSS_SHARD_DROP if boss_mode else StoryV5.SHARDS_PER_VICTORY, boss_mode)
+		story_state = res["state"]
+		for qid in res.get("completed", []):
+			var claim := StoryV5.claim_reward(story_state, String(qid))
+			story_state = claim["state"]
+			if bool(claim.get("ok", false)):
+				logic.hero = StoryV5.apply_reward_to_hero(logic.hero, claim.get("reward", {}))
+				var q := StoryV5.quest_by_id(String(qid))
+				_quest_notes.append("Quest complete: %s! Reward claimed." % String(q.get("title", qid)))
+				_sfx("coin", -4.0)
+		for qid in res.get("progressed", []):
+			var q2 := StoryV5.quest_by_id(String(qid))
+			_quest_notes.append("Quest: %s — %d/%d" % [String(q2.get("title", qid)), StoryV5.quest_progress_of(story_state, String(qid)), int(q2.get("count", 1))])
+
+
+func _on_mode_battle_finished() -> void:
+	var won := logic.victory()
+	match active_mode:
+		"endless":
+			endless_run = ModesV5.endless_advance(endless_run, won)
+			if won:
+				ModesV5.apply_between_waves(logic.hero, int(endless_run.get("last_cleared_wave", 1))) # mutates hero in place
+				_mode_note = "Wave %d cleared! Score %d" % [int(endless_run.get("last_cleared_wave", 1)), int(endless_run.get("score", 0))]
+			else:
+				var rep := ModesV5.update_bests_report(modes_bests, {"mode": "endless", "wave": int(endless_run.get("waves_survived", 0)), "score": int(endless_run.get("score", 0))})
+				modes_bests = rep["bests"]
+				_mode_note = String(rep.get("message", ""))
+		"daily":
+			daily_run = ModesV5.daily_advance(daily_run, won)
+			if bool(daily_run.get("finished", false)):
+				var rep2 := ModesV5.update_bests_report(modes_bests, {"mode": "daily", "date": String(daily_run.get("date", "")), "completed": bool(daily_run.get("completed", false)), "enemies_defeated": int(daily_run.get("enemies_defeated", 0)), "modifier": String(daily_run.get("modifier", ""))})
+				modes_bests = rep2["bests"]
+				_mode_note = String(rep2.get("message", ""))
+			else:
+				_mode_note = "Foe %d of %d defeated!" % [int(daily_run.get("enemies_defeated", 0)), ModesV5.DAILY_ENEMY_COUNT]
+		"boss_rush":
+			rush_run = ModesV5.boss_rush_advance(rush_run, won, Time.get_ticks_msec())
+			if won and bool(rush_run.get("heal_between", false)):
+				ModesV5.apply_boss_rush_heal(logic.hero) # mutates hero in place
+				_mode_note = "Boss down! 50% HP restored."
+			if bool(rush_run.get("finished", false)):
+				var rep3 := ModesV5.update_bests_report(modes_bests, {"mode": "boss_rush", "completed": bool(rush_run.get("completed", false)), "time_ms": int(rush_run.get("final_time_ms", 0))})
+				modes_bests = rep3["bests"]
+				_mode_note = String(rep3.get("message", ""))
+	_refresh_mode_hud()

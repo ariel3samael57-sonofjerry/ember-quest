@@ -112,7 +112,7 @@ const GL := preload("game_logic.gd")
 # Constants
 # ---------------------------------------------------------------------------
 const SAVE_PATH := "user://emberquest_save.json" # same file as v3 (GameLogic.SAVE_PATH)
-const SAVE_VERSION := 4
+const SAVE_VERSION := 5 # v5 adds top-level "story" + "modes_bests" blocks
 const LEGACY_SAVE_VERSION := 1 # v3 prototype wrote GameLogic.SAVE_VERSION = 1
 
 const POTION_PRICE := 15
@@ -948,7 +948,7 @@ static func normalize_hero(raw: Variant) -> Dictionary:
 # elixirs = 0, unspent_points = 0; current_area "ridge" -> "peak".
 # ---------------------------------------------------------------------------
 
-static func serialize(hero_dict: Dictionary, progression_state: Dictionary, inventory: Dictionary, bosses_defeated: int, current_area: String, quests: Array = [], story_chapter: int = 0, selected_branch: String = "") -> Dictionary:
+static func serialize(hero_dict: Dictionary, progression_state: Dictionary, inventory: Dictionary, bosses_defeated: int, current_area: String, quests: Array = [], story_chapter: int = 0, selected_branch: String = "", story_state: Dictionary = {}, modes_bests: Dictionary = {}) -> Dictionary:
 	var hero_out := normalize_hero(hero_dict)
 	var prog := _clean_prog_block(progression_state, int(hero_out.get("unspent_points", 0)))
 	hero_out["unspent_points"] = int(prog["unspent_points"])
@@ -962,6 +962,9 @@ static func serialize(hero_dict: Dictionary, progression_state: Dictionary, inve
 		"story_chapter": story_chapter,
 		"selected_branch": selected_branch,
 		"progression": prog,
+		# v5 blocks: stored verbatim; StoryV5/ModesV5 normalize on load.
+		"story": story_state.duplicate(true),
+		"modes_bests": modes_bests.duplicate(true),
 	}
 
 
@@ -971,7 +974,7 @@ static func serialize(hero_dict: Dictionary, progression_state: Dictionary, inve
 static func deserialize(data: Dictionary) -> Dictionary:
 	if data.is_empty():
 		return {}
-	if int(data.get("version", LEGACY_SAVE_VERSION)) < SAVE_VERSION or not data.has("progression"):
+	if int(data.get("version", LEGACY_SAVE_VERSION)) < 4 or not data.has("progression"):
 		return migrate_v3(data)
 	var hero_out := normalize_hero(data.get("hero", {}))
 	var raw_prog: Dictionary = data.get("progression", {})
@@ -987,6 +990,9 @@ static func deserialize(data: Dictionary) -> Dictionary:
 		"story_chapter": int(data.get("story_chapter", 0)),
 		"selected_branch": String(data.get("selected_branch", "")),
 		"progression": prog,
+		# v5 blocks (v4 saves lack them -> empty; StoryV5/ModesV5 default).
+		"story": (data.get("story", {}) as Dictionary).duplicate(true) if data.get("story", {}) is Dictionary else {},
+		"modes_bests": (data.get("modes_bests", {}) as Dictionary).duplicate(true) if data.get("modes_bests", {}) is Dictionary else {},
 	}
 
 
@@ -1017,6 +1023,8 @@ static func migrate_v3(data: Dictionary) -> Dictionary:
 			"bosses_cleared": cleared,
 			"unspent_points": 0,
 		}),
+		"story": {},
+		"modes_bests": {},
 	}
 
 
@@ -1058,8 +1066,8 @@ static func _clean_current_area(raw: String, unlocks: Array) -> String:
 	return String(unlocks[unlocks.size() - 1]) if not unlocks.is_empty() else "glade"
 
 
-static func save_file(path: String, hero_dict: Dictionary, progression_state: Dictionary, inventory: Dictionary, bosses_defeated: int, current_area: String, quests: Array = [], story_chapter: int = 0, selected_branch: String = "") -> bool:
-	var data := serialize(hero_dict, progression_state, inventory, bosses_defeated, current_area, quests, story_chapter, selected_branch)
+static func save_file(path: String, hero_dict: Dictionary, progression_state: Dictionary, inventory: Dictionary, bosses_defeated: int, current_area: String, quests: Array = [], story_chapter: int = 0, selected_branch: String = "", story_state: Dictionary = {}, modes_bests: Dictionary = {}) -> bool:
+	var data := serialize(hero_dict, progression_state, inventory, bosses_defeated, current_area, quests, story_chapter, selected_branch, story_state, modes_bests)
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return false

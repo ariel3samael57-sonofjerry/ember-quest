@@ -7,6 +7,12 @@ extends RefCounted
 ##   var info := HeroTiers.apply_tier(hero_node, logic.hero_level())
 ##   print("hero tier: ", info)
 ##
+## v5 customization: pass the player's chosen cape color as the optional
+## third argument — a custom color (alpha > 0) wins over the tier cape
+## color at every level; Color(0,0,0,0) keeps pure tier behavior:
+##   HeroTiers.apply_tier(hero_node, level, CustomizationV5.cape_color(i))
+## The Lv10+ gold trim still applies on top of a custom cape.
+##
 ## Node-name contract, read from battle.gd v3 _style_character("hero"):
 ##   - "1H_Sword"   Node3D — the kept sword variant (scaled x1.3 by v3).
 ##                  Glow is applied to its MeshInstance3D descendants.
@@ -78,7 +84,25 @@ static func tier_for_level(level: int) -> Dictionary:
 	}
 
 
-static func describe(level: int) -> String:
+## Cape albedo for `level`: the custom color wins when one is set
+## (alpha > 0); otherwise the level-tier color. Pure lookup, safe for
+## UI text and tests. Color(0,0,0,0) is the "no customization" sentinel.
+static func cape_color_for(level: int, custom_color: Color = Color(0, 0, 0, 0)) -> Color:
+	if custom_color.a > 0.0:
+		return custom_color
+	return _cape_albedo_for_tier(int(tier_for_level(level)["cape_tier"]), Color(0, 0, 0, 0))
+
+
+## Cape emission companion of cape_color_for(): custom colors emit
+## their own deepened hue; tier colors keep their shipped emissions
+## (incl. the Lv10+ gold emission).
+static func cape_emission_for(level: int, custom_color: Color = Color(0, 0, 0, 0)) -> Color:
+	if custom_color.a > 0.0:
+		return Color(custom_color.r * 0.85, custom_color.g * 0.85, custom_color.b * 0.85)
+	return _cape_emission_for_tier(int(tier_for_level(level)["cape_tier"]), Color(0, 0, 0, 0))
+
+
+static func describe(level: int, custom_cape_name: String = "") -> String:
 	var t := tier_for_level(level)
 	var sword_txt: String = str({
 		"none": "plain blade", "faint": "faint-glowing blade",
@@ -89,13 +113,18 @@ static func describe(level: int) -> String:
 		"deep_red": "crimson cape", "royal_blue": "royal cape",
 		"gold_trimmed_black": "gold-trimmed black cape",
 	}.get(t["cape"], "crimson cape"))
+	if custom_cape_name != "":
+		cape_txt = "%s cape" % custom_cape_name.to_lower()
 	return "Lv %d · %s · %s" % [level, sword_txt, cape_txt]
 
 
 ## Applies the visual tier for `level` to the hero instance under
 ## `hero_root` (battle.gd's hero_node holder or hero_inst both work).
-## Returns a Dictionary describing what was applied, for coordinator logging.
-static func apply_tier(hero_root: Node3D, level: int) -> Dictionary:
+## `custom_cape_color` (v5 customization) overrides the tier cape color
+## when its alpha > 0; the default keeps exact v4 behavior.
+## Returns a Dictionary describing what was applied, for coordinator
+## logging (v5 adds "cape_custom": bool and "cape_color": Color).
+static func apply_tier(hero_root: Node3D, level: int, custom_cape_color: Color = Color(0, 0, 0, 0)) -> Dictionary:
 	var info := tier_for_level(level)
 	info["sword_found"] = false
 	info["cape_found"] = false
@@ -103,6 +132,8 @@ static func apply_tier(hero_root: Node3D, level: int) -> Dictionary:
 	info["light_added"] = false
 	info["particles_added"] = false
 	info["trim_added"] = false
+	info["cape_custom"] = custom_cape_color.a > 0.0
+	info["cape_color"] = cape_color_for(level, custom_cape_color)
 	if hero_root == null:
 		return info
 
@@ -119,12 +150,12 @@ static func apply_tier(hero_root: Node3D, level: int) -> Dictionary:
 	var cape := _find_named(hero_root, CAPE_NODE) as MeshInstance3D
 	if cape != null:
 		info["cape_found"] = true
-		_apply_cape_color(cape, int(info["cape_tier"]))
+		_apply_cape_color(cape, int(info["cape_tier"]), custom_cape_color)
 
 	var cloth := _find_cape_cloth(hero_root)
 	if cloth != null:
 		info["cape_cloth_found"] = true
-		_apply_cape_color(cloth, int(info["cape_tier"]))
+		_apply_cape_color(cloth, int(info["cape_tier"]), custom_cape_color)
 		if int(info["cape_tier"]) >= 2:
 			info["trim_added"] = _add_cape_trim(cloth)
 	return info
@@ -250,19 +281,40 @@ static func _blade_center(sword: Node3D) -> Vector3:
 
 
 # -------------------------------------------------------------------- cape
-static func _apply_cape_color(mi: MeshInstance3D, tier: int) -> void:
-	var albedo := CAPE_RED
-	var emission := CAPE_RED_EMISSION
-	var energy := 0.45
+## Tier albedo, with a custom color (alpha > 0) taking precedence.
+static func _cape_albedo_for_tier(tier: int, custom_color: Color) -> Color:
+	if custom_color.a > 0.0:
+		return custom_color
 	match tier:
 		1:
-			albedo = CAPE_BLUE
-			emission = CAPE_BLUE_EMISSION
-			energy = 0.5
+			return CAPE_BLUE
 		2:
-			albedo = CAPE_BLACK
-			emission = CAPE_GOLD_EMISSION
-			energy = 0.35
+			return CAPE_BLACK
+	return CAPE_RED
+
+
+## Tier emission, with a custom color emitting its own deepened hue.
+static func _cape_emission_for_tier(tier: int, custom_color: Color) -> Color:
+	if custom_color.a > 0.0:
+		return Color(custom_color.r * 0.85, custom_color.g * 0.85, custom_color.b * 0.85)
+	match tier:
+		1:
+			return CAPE_BLUE_EMISSION
+		2:
+			return CAPE_GOLD_EMISSION
+	return CAPE_RED_EMISSION
+
+
+static func _apply_cape_color(mi: MeshInstance3D, tier: int, custom_color: Color = Color(0, 0, 0, 0)) -> void:
+	var albedo := _cape_albedo_for_tier(tier, custom_color)
+	var emission := _cape_emission_for_tier(tier, custom_color)
+	var energy := 0.45
+	if custom_color.a <= 0.0:
+		match tier:
+			1:
+				energy = 0.5
+			2:
+				energy = 0.35
 	var mat := mi.material_override as StandardMaterial3D
 	if mat == null:
 		mat = StandardMaterial3D.new()

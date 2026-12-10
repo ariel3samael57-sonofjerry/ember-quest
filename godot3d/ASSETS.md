@@ -389,3 +389,44 @@ restyle notes and target heights is `FAMILY_MODELS` / `BOSS_MODELS` in
   `play/release_preset_draft.cfg` remains the build of record for CI.
   The manual AAB uses release native libs, debuggable=false, zero
   permissions, and passed bundletool validate + 16 KB checks.
+
+## v5 (2026-12-10): story/quests, modes, customization, music, polish
+
+- New modules (all original code/text, kid-safe):
+  - `story_v5.gd` — intro panels (4), per-area quest chains (3/area × 5:
+    hunt → collect shards → boss, chain-gated), quest log lines, merchant
+    dialogue (6/area + 6 generic), boss taunts (3/boss kind), victory/defeat
+    flavor lines (8 each), ending panels + credits with CC0 attributions
+    (KayKit, Quaternius, Kenney). State nests under save key `"story"`.
+  - `modes_v5.gd` — Endless waves (scaling, mini-boss every 5, boss every
+    10, score = waves survived, between-wave heal/potion), Daily Challenge
+    (FNV-1a date seed, 5 foes, 7 modifiers, deterministic), Boss Rush
+    (3 bosses back-to-back, 50% heal between, timer), local bests under
+    save key `"modes_bests"`.
+  - `customization_v5.gd` — hero name entry (default "Ash", ≤12 chars),
+    6 cape + 6 plume colors, sword-trail color by tier; persisted in the
+    hero dict (`customization`), applied on title + battle hero.
+  - `music_v5.gd` — per-area battle tracks with crossfades (Glade/Cavern
+    originals; Frost/Peak/Citadel new ffmpeg derivatives of the CC0 stems),
+    boss loop (`music_boss`), map theme (`music_map`). Audio dir total
+    2.92 MiB (41 files; see `assets/audio/AUDIO_MANIFEST.md`).
+  - `polish_v5.gd` — area-name battle banner, low-HP heartbeat + vignette
+    pulse (reduce-flash aware), combo counter with milestones, crit gold
+    pop, pause menu, consolidated settings panel, Android back handling.
+- Save schema v5: `progression.gd` SAVE_VERSION=5 adds top-level `"story"`
+  and `"modes_bests"` blocks; v4 saves migrate with defaults.
+- GameLogic mode hooks: `mode_crit_mult`, `mode_block_potion/defend`,
+  `mode_quick_cd_override`, `mode_heal()`, `push_log()`,
+  `clear_mode_modifiers()` (daily modifiers enforce through these).
+- Tests: 2,117 assertions green (969 v4 baseline + 1,148 v5:
+  story 372, modes 292, custom 180, music 75, polish 194, save 35).
+- Exports: both presets now versionCode 5. Debug APK
+  `EmberQuest-Godot3D-prototype-v5.apk` (44,106,076 bytes, sha256
+  16a198726ed7aa3d2484773d28aa186ad5dfb3215bcd7e07154e983028a3cc53;
+  badging vc5/min24/target36; zipalign -P 16 verification successful).
+- Release AAB: gradle path staged for GitHub Actions
+  (`play/ci/godot-android-release.yml`); local gradle still blocked by the
+  sandbox Java TCP daemon issue (see
+  `play/ci/gradle-local-attempt-2026-12-10.log`). CI run is the build of
+  record once the workflow + secrets are added (see
+  `../play-readiness-v5.md`).

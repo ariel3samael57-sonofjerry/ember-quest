@@ -1,0 +1,349 @@
+# Ember Quest — Godot 3D Android release AAB (GitHub Actions)
+# ============================================================================
+# Build of record for the signed Play AAB (com.emberquest.game).
+# Replaces the manually assembled v4 AAB: this workflow runs the real
+# Godot gradle export path ("Android Release" preset in
+# godot3d/export_presets.cfg) on a GitHub-hosted runner, where Gradle's
+# daemon can use TCP (the local sandbox blocks Java<->Java TCP, which is
+# why the v4 AAB was hand-assembled).
+#
+# WHERE THIS FILE GOES
+#   This staging copy lives at godot3d/play/ci/godot-android-release.yml.
+#   To activate CI, copy its contents to:
+#       .github/workflows/godot-android-release.yml
+#   on branch godot-3d-prototype (repo root), via the GitHub web editor
+#   (the GitHub MCP app lacks the Workflows permission, so this file
+#   cannot be pushed through it). Step-by-step: play-readiness-v5.md.
+#
+# REQUIRED REPOSITORY SECRETS (Settings > Secrets and variables > Actions)
+#   ANDROID_KEYSTORE_BASE64  base64 of emberquest-upload.keystore
+#                            (produce with: base64 -w0 <keystore file>)
+#   KEYSTORE_PASSWORD        keystore store password
+#   KEY_ALIAS                emberquest-upload
+#   KEY_PASSWORD             key password (PKCS12: same value as
+#                            KEYSTORE_PASSWORD; Godot's preset carries a
+#                            single release_password used for both)
+# Secrets are decoded/used only inside the runner and never echoed.
+# The committed export_presets.cfg keeps __KEYSTORE_PATH__ /
+# __KEYSTORE_PASSWORD__ placeholders; this workflow substitutes them in
+# the runner checkout only.
+#
+# TRIGGERS
+#   - workflow_dispatch: manual run (use this for the first CI build).
+#     Optional inputs override versionCode / versionName in the runner
+#     copy of the preset (Play requires a higher versionCode per upload;
+#     v5 should use version_code 5).
+#   - push to godot-3d-prototype touching godot3d/**: automatic rebuild.
+#     Note: pushing THIS workflow file itself (.github/**) does not match
+#     the paths filter, so run workflow_dispatch once after adding it.
+#
+# OUTPUTS (Actions run > Artifacts)
+#   - ember-quest-release-aab : EmberQuest-release.aab (signed, gradle)
+#   - ember-quest-checks      : 16 KB check + signing/badging log,
+#                               export log, sha256 of the AAB
+# ============================================================================
+
+name: Godot Android Release (AAB)
+
+"on":
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "versionCode override (blank = use export_presets.cfg; v5 = 5)"
+        required: false
+        default: ""
+        type: string
+      version_name:
+        description: "versionName override (blank = use export_presets.cfg)"
+        required: false
+        default: ""
+        type: string
+  push:
+    branches:
+      - godot-3d-prototype
+    paths:
+      - "godot3d/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: godot-android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.7"
+  PROJECT_DIR: godot3d
+  PRESET_NAME: "Android Release"
+  AAB_NAME: EmberQuest-release.aab
+  # Expected upload-cert SHA-256 (play-readiness-v4.md §1). The verify
+  # step fails the run if the AAB is signed with any other key.
+  EXPECTED_CERT_SHA256: "AF:DA:45:95:6B:B2:ED:A2:5E:CC:A4:A7:10:6E:69:0C:CA:5B:8E:47:95:2D:42:7B:2E:5E:27:12:77:89:DA:94"
+
+jobs:
+  build-release-aab:
+    name: Build signed release AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages (API 36)
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT/build-tools"
+
+      - name: Cache Godot downloads and Gradle home
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot-downloads
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: godot-${{ env.GODOT_VERSION }}-gradle-${{ runner.os }}
+
+      - name: Download Godot 4.7-stable and export templates
+        run: |
+          set -euo pipefail
+          mkdir -p ~/godot-downloads
+          cd ~/godot-downloads
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          if [ ! -f "Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" ]; then
+            curl -fL -o "Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" \
+              "${BASE}/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          fi
+          if [ ! -f "Godot_v${GODOT_VERSION}-stable_export_templates.tpz" ]; then
+            curl -fL -o "Godot_v${GODOT_VERSION}-stable_export_templates.tpz" \
+              "${BASE}/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          fi
+          unzip -q -o "Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          chmod +x "Godot_v${GODOT_VERSION}-stable_linux.x86_64"
+          sudo mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          godot --version
+          TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$TPL_DIR"
+          rm -rf /tmp/godot-templates && mkdir -p /tmp/godot-templates
+          unzip -q -o "Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -d /tmp/godot-templates
+          cp /tmp/godot-templates/templates/* "$TPL_DIR"/
+          ls "$TPL_DIR" | head -20
+
+      - name: Install Android build template (if not committed)
+        run: |
+          set -euo pipefail
+          if [ -d "$PROJECT_DIR/android/build" ]; then
+            echo "android/build already present in checkout; keeping it."
+          else
+            echo "Installing Android build template from export templates..."
+            mkdir -p "$PROJECT_DIR/android"
+            unzip -q -o "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_source.zip" \
+              -d "$PROJECT_DIR/android"
+          fi
+          ls "$PROJECT_DIR/android"
+
+      - name: Clean stale generated asset copies (recursion guard)
+        run: |
+          # A previous local export can leave copies of the game assets
+          # under android/build/**/assets/android/...; Godot then tries to
+          # re-pack them recursively (observed locally 2026-12-10). A fresh
+          # checkout should not have these, but remove them defensively.
+          find "$PROJECT_DIR/android" -type d -path "*/assets/android" -prune \
+            -exec rm -rf {} + 2>/dev/null || true
+          echo "stale-asset cleanup done"
+
+      - name: Import project resources
+        run: |
+          # First import on a clean checkout can report transient errors
+          # while .godot/imported is built; run it twice, strict on 2nd.
+          godot --headless --path "$PROJECT_DIR" --import || true
+          godot --headless --path "$PROJECT_DIR" --import
+
+      - name: Point Godot editor settings at CI JDK and Android SDK
+        run: |
+          set -euo pipefail
+          SETTINGS="$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
+          mkdir -p "$(dirname "$SETTINGS")"
+          [ -f "$SETTINGS" ] || printf '[resource]\n' > "$SETTINGS"
+          python3 - "$SETTINGS" "$ANDROID_SDK_ROOT" "$JAVA_HOME" <<'PY'
+          import re, sys
+          path, sdk, jdk = sys.argv[1], sys.argv[2], sys.argv[3]
+          text = open(path).read()
+          for key, val in (("export/android/android_sdk_path", sdk),
+                           ("export/android/java_sdk_path", jdk)):
+              line = f'{key} = "{val}"'
+              if re.search(rf'^{re.escape(key)} = .*$', text, re.M):
+                  text = re.sub(rf'^{re.escape(key)} = .*$', line, text, flags=re.M)
+              else:
+                  text = text.rstrip("\n") + "\n" + line + "\n"
+          open(path, "w").write(text)
+          print("editor settings updated (paths only, no secrets)")
+          PY
+          grep -E "android_sdk_path|java_sdk_path" "$SETTINGS"
+
+      - name: Prepare keystores and patch export preset (runner only)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Repository secret $name is not set. Add it under Settings > Secrets and variables > Actions (see play-readiness-v5.md)."
+              exit 1
+            fi
+          done
+          KS_PATH="$RUNNER_TEMP/emberquest-upload.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+          chmod 600 "$KS_PATH"
+          # Godot's preset carries one release_password (store + key).
+          # PKCS12 keystores use a single password; warn if they differ.
+          if [ "$KEY_PASSWORD" != "$KEYSTORE_PASSWORD" ]; then
+            echo "::warning::KEY_PASSWORD differs from KEYSTORE_PASSWORD; Godot applies KEYSTORE_PASSWORD as both store and key password. If signing fails, set KEY_PASSWORD to the same value."
+          fi
+          # Debug keystore: the committed preset points at a local path
+          # that does not exist on the runner. Generate the standard
+          # Android debug keystore and repoint the preset at it.
+          DEBUG_KS="$RUNNER_TEMP/debug.keystore"
+          keytool -genkeypair -v \
+            -keystore "$DEBUG_KS" -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US" > /dev/null
+          python3 - "$PROJECT_DIR/export_presets.cfg" "$KS_PATH" "$DEBUG_KS" <<'PY'
+          import os, re, sys
+          path, ks, debug_ks = sys.argv[1], sys.argv[2], sys.argv[3]
+          text = open(path).read()
+          # Release keystore placeholders -> runner values.
+          text = text.replace("__KEYSTORE_PATH__", ks)
+          text = text.replace("__KEYSTORE_PASSWORD__", os.environ["KEYSTORE_PASSWORD"])
+          text = re.sub(r'keystore/release_user="[^"]*"',
+                        'keystore/release_user="' + os.environ["KEY_ALIAS"] + '"', text)
+          # Debug keystore path -> runner-generated debug keystore.
+          text = re.sub(r'keystore/debug="[^"]*"',
+                        'keystore/debug="' + debug_ks + '"', text)
+          # Optional version overrides, scoped to the [preset.1.options]
+          # ("Android Release") section only.
+          vc = os.environ.get("INPUT_VERSION_CODE", "").strip()
+          vn = os.environ.get("INPUT_VERSION_NAME", "").strip()
+          if vc or vn:
+              head, sep, tail = text.partition("[preset.1.options]")
+              assert sep, "preset.1.options section not found"
+              if vc:
+                  tail = re.sub(r'^version/code=.*$', f"version/code={vc}", tail, count=1, flags=re.M)
+              if vn:
+                  tail = re.sub(r'^version/name=.*$', f'version/name="{vn}"', tail, count=1, flags=re.M)
+              text = head + sep + tail
+          open(path, "w").write(text)
+          print("export_presets.cfg patched in runner (secrets not printed)")
+          PY
+          grep -E '^(name|version/code|version/name|package/unique_name|gradle_build/(use_gradle_build|export_format))=' "$PROJECT_DIR/export_presets.cfg" || true
+
+      - name: Export release AAB (Godot gradle build)
+        run: |
+          set -euo pipefail
+          mkdir -p ci-output
+          godot --headless --path "$PROJECT_DIR" \
+            --export-release "$PRESET_NAME" "$GITHUB_WORKSPACE/ci-output/$AAB_NAME" \
+            2>&1 | tee ci-output/export.log
+          test -f "ci-output/$AAB_NAME"
+          ls -la "ci-output/$AAB_NAME"
+          sha256sum "ci-output/$AAB_NAME" | tee ci-output/aab-sha256.txt
+
+      - name: Download bundletool (for universal-APK checks)
+        run: |
+          mkdir -p ci-output/tools
+          if curl -fL -o ci-output/tools/bundletool.jar \
+            "https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar"; then
+            echo "bundletool downloaded"
+          else
+            echo "::warning::bundletool download failed; 16 KB .so check will still run, zipalign/APK checks will be skipped."
+          fi
+
+      - name: Run 16 KB, signing, and manifest checks
+        run: |
+          set -uo pipefail
+          LOG=ci-output/checks.log
+          : > "$LOG"
+          BT=""
+          [ -f ci-output/tools/bundletool.jar ] && BT="$GITHUB_WORKSPACE/ci-output/tools/bundletool.jar"
+          {
+            echo "== Ember Quest CI checks =="
+            echo "AAB: ci-output/$AAB_NAME"
+            sha256sum "ci-output/$AAB_NAME"
+            echo
+            echo "-- AAB contents (first 40 entries) --"
+            unzip -l "ci-output/$AAB_NAME" | head -40
+          } | tee -a "$LOG"
+          # 16 KB page-size check (repo script: .so LOAD alignment via
+          # readelf + zipalign -P 16 on a bundletool universal APK).
+          echo | tee -a "$LOG"
+          BUNDLETOOL_JAR="$BT" ANDROID_SDK="$ANDROID_SDK_ROOT" JAVA_HOME="$JAVA_HOME" \
+            bash "$PROJECT_DIR/play/check_aab_16kb.sh" "ci-output/$AAB_NAME" 2>&1 | tee -a "$LOG"
+          CHECK16=${PIPESTATUS[0]}
+          if [ "$CHECK16" -ne 0 ]; then
+            echo "::error::16 KB check FAILED (exit $CHECK16). See checks.log."
+            exit 1
+          fi
+          # Signing + manifest verification on the universal APK.
+          if [ -n "$BT" ]; then
+            java -jar "$BT" build-apks --bundle="ci-output/$AAB_NAME" \
+              --output=ci-output/universal.apks --mode=universal >> "$LOG" 2>&1
+            (cd ci-output && unzip -q -o universal.apks universal.apk)
+            BT_DIR="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+            {
+              echo
+              echo "-- apksigner verify --print-certs --"
+              "$BT_DIR/apksigner" verify --print-certs ci-output/universal.apk
+              echo
+              echo "-- aapt2 dump badging --"
+              "$BT_DIR/aapt2" dump badging ci-output/universal.apk | head -5
+              echo
+              echo "-- aapt2 dump permissions (expect: none) --"
+              "$BT_DIR/aapt2" dump permissions ci-output/universal.apk || true
+            } 2>&1 | tee -a "$LOG"
+            # apksigner prints the digest as bare lowercase hex (no colons).
+            EXPECTED_NOCOLON="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':')"
+            if grep -qi "$EXPECTED_NOCOLON" "$LOG"; then
+              echo "PASS signing cert matches expected upload key ($EXPECTED_CERT_SHA256)" | tee -a "$LOG"
+            else
+              echo "::error::Signing cert does NOT match the expected upload key. Check the ANDROID_KEYSTORE_BASE64 secret. See checks.log."
+              exit 1
+            fi
+          else
+            echo "bundletool unavailable: apksigner/aapt2 checks skipped (16 KB .so check above is binding)." | tee -a "$LOG"
+          fi
+          echo "== ALL CI CHECKS PASSED ==" | tee -a "$LOG"
+
+      - name: Upload release AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ember-quest-release-aab-${{ github.run_number }}
+          path: ci-output/${{ env.AAB_NAME }}
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload checks and export logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ember-quest-checks-${{ github.run_number }}
+          path: |
+            ci-output/checks.log
+            ci-output/export.log
+            ci-output/aab-sha256.txt
+          if-no-files-found: warn
+          retention-days: 90

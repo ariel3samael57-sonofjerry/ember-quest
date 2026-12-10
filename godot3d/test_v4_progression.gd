@@ -284,14 +284,14 @@ func _test_save_roundtrip_v4() -> void:
 	quests[0]["progress"] = 1
 
 	var data := Prog.serialize(prog.hero, prog.state_dict(), inventory, 2, "frost", quests, 1, "crystal")
-	check_eq(data["version"], 4, "save v4: version 4")
+	check_eq(data["version"], 5, "save: version 5 (v5)")
 	check_eq(data["current_area"], "frost", "save v4: current area stored")
 	check(data.has("progression"), "save v4: progression block present")
 
 	# Through real JSON (floats) and back.
 	var parsed: Variant = JSON.parse_string(JSON.stringify(data))
 	var state := Prog.deserialize(parsed)
-	check_eq(state["version"], 4, "save v4: deserialized version 4")
+	check_eq(state["version"], 5, "save: deserialized version 5 (v5)")
 	check_eq(state["hero"]["level"], 5, "save v4: level round-trips")
 	check(state["hero"]["level"] is int, "save v4: JSON float coerced to int")
 	check_eq(state["hero"]["gold"], 321, "save v4: gold round-trips")
@@ -345,7 +345,7 @@ func _v3_save(total_victories: int, current_area: String = "glade") -> Dictionar
 func _test_migration_v3() -> void:
 	# 8 victories: v3 had caves (3) + ridge (7) open -> frost+peak.
 	var state := Prog.migrate_v3(_v3_save(8, "ridge"))
-	check_eq(state["version"], 4, "migrate: version upgraded to 4")
+	check_eq(state["version"], 5, "migrate: version upgraded to 5 (v5)")
 	check_eq(state["progression"]["unlocked_areas"], ["glade", "caves", "frost", "peak"], "migrate: 8 victories keeps caves+ridge-tier access")
 	check_eq(state["progression"]["bosses_cleared"], {"glade": true, "caves": true, "frost": true}, "migrate: bosses inferred below highest unlock")
 	check_eq(state["progression"]["unspent_points"], 0, "migrate: unspent defaults 0")
@@ -401,7 +401,7 @@ func _test_save_file_io() -> void:
 	f.store_string(JSON.stringify(_v3_save(8, "caves")))
 	f.close()
 	state = Prog.load_file(path)
-	check_eq(state["version"], 4, "file: v3 file loads as v4")
+	check_eq(state["version"], 5, "file: v3 file loads as v5")
 	check_eq(state["progression"]["unlocked_areas"].size(), 4, "file: v3 file unlocks migrated")
 	DirAccess.remove_absolute(path)
 
