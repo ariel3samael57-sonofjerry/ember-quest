@@ -1,0 +1,30 @@
+; Engine configuration file.
+; Ember Quest — Godot 3D prototype (Ashen Glade vertical slice)
+
+config_version=5
+
+[application]
+
+config/name="Ember Quest 3D"
+config/description="Ember Quest Godot 3D prototype — Ashen Glade battle slice"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7", "Mobile")
+config/icon="res://icon.svg"
+
+[display]
+
+window/size/viewport_width=1080
+window/size/viewport_height=2400
+window/size/resizable=true
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation="portrait"
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.03, 0.07, 0.05, 1)
+anti_aliasing/quality/msaa_3d=2
+scaling_3d/scale=1.0
