@@ -47,7 +47,8 @@ jobs:
             echo "== device page size ==" | tee smoke-out/summary.txt
             adb shell getconf PAGESIZE | tee -a smoke-out/summary.txt
             adb shell getprop ro.product.cpu.abilist | tee -a smoke-out/summary.txt
-            APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+            APK=$(find "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" -name "*.apk" | head -1)
+            ls -la "$GITHUB_WORKSPACE/app/build/outputs/apk/debug" | tee -a smoke-out/summary.txt
             echo "APK: $APK" | tee -a smoke-out/summary.txt
             adb install -r "$APK" | tee -a smoke-out/summary.txt
             adb logcat -c
