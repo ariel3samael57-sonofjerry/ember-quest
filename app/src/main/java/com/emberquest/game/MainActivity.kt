@@ -55,7 +55,10 @@ fun RPGScreen(saveStore: SaveStore) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column { Text("EMBER QUEST", color = Ember, fontSize = 24.sp, fontWeight = FontWeight.Black); Text("v${BuildConfig.VERSION_NAME} · ${area.name}", color = Color.LightGray, fontSize = if (state.largeText) 15.sp else 12.sp) }
-                Column(horizontalAlignment = Alignment.End) { Text("🪙 ${state.hero.gold}", color = Ember, fontWeight = FontWeight.Bold); Text("💎 ${state.hero.gems}", color = Cyan, fontWeight = FontWeight.Bold) }
+                Column(horizontalAlignment = Alignment.End) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) { GameIcon(GameIconKind.COIN); Text("${state.hero.gold}", color = Ember, fontWeight = FontWeight.Bold) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) { GameIcon(GameIconKind.GEM); Text("${state.hero.gems}", color = Cyan, fontWeight = FontWeight.Bold) }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 listOf("Battle", "World Map", "Quests", "Character", "Inventory", "Skill Tree", "Crafting", "Shop", "Settings").forEach { label ->
@@ -117,22 +120,23 @@ private fun BattlePanel(state: GameState, onAction: (PlayerAction) -> Unit, onNe
     val area = WorldMap.areas.firstOrNull { it.id == state.currentArea } ?: WorldMap.areas.first()
     Card(colors = CardDefaults.cardColors(containerColor = panelColor(state)), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("🗺 ${area.name.uppercase()}", color = Ember, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.MAP); Text(area.name.uppercase(), color = Ember, fontWeight = FontWeight.Bold) }
+            BattleScene(state)
             Text(if (state.battleOver && state.victory) "VICTORY" else if (state.battleOver) "DEFEAT" else if (state.enemy.isBoss) "BOSS ENCOUNTER" else "ENCOUNTER", fontSize = if (state.largeText) 27.sp else 22.sp, fontWeight = FontWeight.Black)
-            Text("👾 ${state.enemy.name}", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.MONSTER); Text(state.enemy.name, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             Meter("Enemy HP", state.enemy.hp, state.enemy.maxHp, Color(0xFFF87171))
             if (!state.battleOver) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(onClick = { onAction(PlayerAction.ATTACK) }, modifier = Modifier.weight(1f)) { Text("⚔ Attack") }
-                    OutlinedButton(onClick = { onAction(PlayerAction.DEFEND) }, modifier = Modifier.weight(1f)) { Text("🛡 Defend") }
+                    Button(onClick = { onAction(PlayerAction.ATTACK) }, modifier = Modifier.weight(1f)) { GameIcon(GameIconKind.SWORD); Spacer(Modifier.width(6.dp)); Text("Attack") }
+                    OutlinedButton(onClick = { onAction(PlayerAction.DEFEND) }, modifier = Modifier.weight(1f)) { GameIcon(GameIconKind.SHIELD); Spacer(Modifier.width(6.dp)); Text("Defend") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { onAction(PlayerAction.QUICK_STRIKE) }, enabled = state.quickStrikeCooldown <= 1, modifier = Modifier.weight(1f)) { Text(if (state.quickStrikeCooldown > 1) "Quick Strike (${state.quickStrikeCooldown - 1})" else "⚡ Quick Strike") }
-                    OutlinedButton(onClick = { onAction(PlayerAction.FIREBURST) }, enabled = state.fireburstCooldown <= 1, modifier = Modifier.weight(1f)) { Text(if (state.fireburstCooldown > 1) "Fireburst (${state.fireburstCooldown - 1})" else "🔥 Fireburst") }
+                    OutlinedButton(onClick = { onAction(PlayerAction.QUICK_STRIKE) }, enabled = state.quickStrikeCooldown <= 1, modifier = Modifier.weight(1f)) { GameIcon(GameIconKind.BOLT); Spacer(Modifier.width(6.dp)); Text(if (state.quickStrikeCooldown > 1) "Quick Strike (${state.quickStrikeCooldown - 1})" else "Quick Strike") }
+                    OutlinedButton(onClick = { onAction(PlayerAction.FIREBURST) }, enabled = state.fireburstCooldown <= 1, modifier = Modifier.weight(1f)) { GameIcon(GameIconKind.FLAME); Spacer(Modifier.width(6.dp)); Text(if (state.fireburstCooldown > 1) "Fireburst (${state.fireburstCooldown - 1})" else "Fireburst") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { onAction(PlayerAction.EVADE) }, enabled = state.evadeCooldown <= 1, modifier = Modifier.weight(1f)) { Text(if (state.evadeCooldown > 1) "Evasive Roll (${state.evadeCooldown - 1})" else "💨 Evasive Roll") }
-                    OutlinedButton(onClick = { onAction(PlayerAction.POTION) }, enabled = state.hero.potions > 0 && state.hero.hp < state.hero.maxHp, modifier = Modifier.weight(1f)) { Text("🧪 Potion (${state.hero.potions})") }
+                    OutlinedButton(onClick = { onAction(PlayerAction.EVADE) }, enabled = state.evadeCooldown <= 1, modifier = Modifier.weight(1f)) { GameIcon(GameIconKind.WIND); Spacer(Modifier.width(6.dp)); Text(if (state.evadeCooldown > 1) "Evasive Roll (${state.evadeCooldown - 1})" else "Evasive Roll") }
+                    OutlinedButton(onClick = { onAction(PlayerAction.POTION) }, enabled = state.hero.potions > 0 && state.hero.hp < state.hero.maxHp, modifier = Modifier.weight(1f)) { GameIcon(GameIconKind.POTION); Spacer(Modifier.width(6.dp)); Text("Potion (${state.hero.potions})") }
                 }
             } else Button(onClick = onNext, modifier = Modifier.fillMaxWidth()) { Text(if (state.victory) "Continue adventure" else "Rest & retry") }
             if (state.battleOver) {
@@ -143,9 +147,9 @@ private fun BattlePanel(state: GameState, onAction: (PlayerAction) -> Unit, onNe
             OutlinedButton(onClick = onStory, enabled = state.battleOver && state.storyChapter < 2, modifier = Modifier.fillMaxWidth()) { Text(if (state.storyChapter >= 2) "Story arc complete" else "Story Encounter · Chapter ${state.storyChapter + 1}/2") }
             OutlinedButton(onClick = onDaily, modifier = Modifier.fillMaxWidth()) { Text("Claim daily reward (+20 Gold, +1 Gem)") }
             Divider(color = Color.DarkGray)
-            if (state.enemyBurnTurns > 0) Text("🔥 Enemy burning · ${state.enemyBurnTurns} tick(s) remaining", color = Ember, fontSize = 12.sp)
-            if (state.heroChillTurns > 0) Text("❄ Chilled · ${state.heroChillTurns} turn(s)", color = Cyan, fontSize = 12.sp)
-            if (state.heroShockTurns > 0) Text("⚡ Shocked · next attack weakened", color = Ember, fontSize = 12.sp)
+            if (state.enemyBurnTurns > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.FLAME); Text("Enemy burning · ${state.enemyBurnTurns} tick(s) remaining", color = Ember, fontSize = 12.sp) }
+            if (state.heroChillTurns > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.SNOW); Text("Chilled · ${state.heroChillTurns} turn(s)", color = Cyan, fontSize = 12.sp) }
+            if (state.heroShockTurns > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.BOLT); Text("Shocked · next attack weakened", color = Ember, fontSize = 12.sp) }
             if (state.enemy.isBoss && !state.battleOver) Text("Boss signature move every third enemy turn. Watch the battle log for its name.", color = Color(0xFFFCA5A5), fontSize = 12.sp)
             if (!state.battleOver) Text("Skills: Quick Strike · Fireburst · Evasive Roll. Random criticals and dodges use your Settings probabilities.", color = Color.LightGray, fontSize = 11.sp)
             Text("BATTLE LOG", color = Ember, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -163,7 +167,8 @@ private fun WorldMapPanel(state: GameState, onTravel: (String) -> Unit, onBranch
             val unlocked = state.hero.totalVictories >= area.unlockVictories
             Card(colors = CardDefaults.cardColors(containerColor = panelColor(state)), shape = RoundedCornerShape(14.dp)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text((if (area.id == state.currentArea) "📍 " else "🌄 ") + area.name, fontWeight = FontWeight.Bold)
+                    AreaBanner(area, state.highContrast)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(if (area.id == state.currentArea) GameIconKind.PIN else GameIconKind.MAP); Text(area.name, fontWeight = FontWeight.Bold) }
                     Text(area.subtitle, color = Color.LightGray, fontSize = 12.sp)
                     Text(if (unlocked) "Unlocked" else "Unlock at ${area.unlockVictories} victories", color = if (unlocked) Mint else Color.LightGray, fontSize = 12.sp)
                     Button(onClick = { onTravel(area.id) }, enabled = unlocked && area.id != state.currentArea, modifier = Modifier.fillMaxWidth()) { Text(if (area.id == state.currentArea) "Current region" else if (unlocked) "Travel here" else "Locked") }
@@ -287,12 +292,12 @@ private fun InventoryPanel(state: GameState) {
     Card(colors = CardDefaults.cardColors(containerColor = panelColor(state)), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("INVENTORY", color = Ember, fontWeight = FontWeight.Bold)
-            Text("🧪 Healing Potions: ${state.hero.potions}")
-            Text("⚔ Weapon: ${state.hero.weapon} · ${state.hero.weaponRarity}")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.POTION); Text("Healing Potions: ${state.hero.potions}") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.SWORD); Text("Weapon: ${state.hero.weapon} · ${state.hero.weaponRarity}") }
             Text("Weapon bonuses: Flamebrand +5 ATK; Starforged Blade +8 ATK when crafted. Current ATK is ${state.hero.attack}.", fontSize = if (state.largeText) 15.sp else 12.sp, color = Color.LightGray)
-            Text("🛡 Armor: ${state.hero.armor} · ${state.hero.armorRarity}")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.SHIELD); Text("Armor: ${state.hero.armor} · ${state.hero.armorRarity}") }
             Text("Armor comparison: Emberguard Armor grants +5 DEF when crafted; current DEF is ${state.hero.defense}.", fontSize = if (state.largeText) 15.sp else 12.sp, color = Color.LightGray)
-            Text("🪙 Gold: ${state.hero.gold} · 💎 Gems: ${state.hero.gems} · 🔹 Shards: ${state.hero.shards}")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.COIN); Text("Gold: ${state.hero.gold}"); GameIcon(GameIconKind.GEM); Text("Gems: ${state.hero.gems} · Shards: ${state.hero.shards}") }
             Divider(color = Color.DarkGray); Text("Monster drops & rare loot", fontWeight = FontWeight.Bold)
             Text("Rare drops depend on the enemy family. Ancient Runes and Warden Plates are used for upgrades.", color = Color.LightGray, fontSize = 12.sp)
             state.inventory.forEach { (name, count) -> Text("$name × $count") }
@@ -307,7 +312,7 @@ private fun CraftingPanel(state: GameState, onWeapon: () -> Unit, onArmor: () ->
         Text("FORGE & CRAFTING", color = Ember, fontWeight = FontWeight.Bold)
         Card(colors = CardDefaults.cardColors(containerColor = panelColor(state)), shape = RoundedCornerShape(14.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("✨ Starforged Blade · EPIC", fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.STAR); Text("Starforged Blade · EPIC", fontWeight = FontWeight.Bold) }
                 Text("Recipe: 3 Slime Cores + 2 Ember Fur + 40 Gold", color = Color.LightGray, fontSize = 12.sp)
                 Text("Permanently replaces current weapon. ATK +8.")
                 Button(onClick = onWeapon, enabled = "Starforged Blade" !in state.craftedItems && (state.inventory["Slime Core"] ?: 0) >= 3 && (state.inventory["Ember Fur"] ?: 0) >= 2 && state.hero.gold >= 40, modifier = Modifier.fillMaxWidth()) { Text(if ("Starforged Blade" in state.craftedItems) "Already crafted" else "Craft Starforged Blade") }
@@ -315,7 +320,7 @@ private fun CraftingPanel(state: GameState, onWeapon: () -> Unit, onArmor: () ->
         }
         Card(colors = CardDefaults.cardColors(containerColor = panelColor(state)), shape = RoundedCornerShape(14.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("🛡 Emberguard Armor · EPIC", fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.SHIELD); Text("Emberguard Armor · EPIC", fontWeight = FontWeight.Bold) }
                 Text("Recipe: 2 Goblin Ears + 2 Obsidian Shards + 35 Gold", color = Color.LightGray, fontSize = 12.sp)
                 Text("Permanently replaces current armor. DEF +5.")
                 Button(onClick = onArmor, enabled = "Emberguard Armor" !in state.craftedItems && (state.inventory["Goblin Ear"] ?: 0) >= 2 && (state.inventory["Obsidian Shard"] ?: 0) >= 2 && state.hero.gold >= 35, modifier = Modifier.fillMaxWidth()) { Text(if ("Emberguard Armor" in state.craftedItems) "Already crafted" else "Craft Emberguard Armor") }
@@ -323,21 +328,21 @@ private fun CraftingPanel(state: GameState, onWeapon: () -> Unit, onArmor: () ->
         }
         Card(colors = CardDefaults.cardColors(containerColor = panelColor(state)), shape = RoundedCornerShape(14.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("❄ Frostward Charm · LEGENDARY", fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.SNOW); Text("Frostward Charm · LEGENDARY", fontWeight = FontWeight.Bold) }
                 Text("Recipe: 2 Frost Cores + 2 Frost Crystals + 55 Gold · DEF +3 and reduces boss status duration.", color = Color.LightGray, fontSize = 12.sp)
                 Button(onClick = onFrost, enabled = "Frostward Charm" !in state.craftedItems && (state.inventory["Frost Core"] ?: 0) >= 2 && (state.inventory["Frost Crystal"] ?: 0) >= 2 && state.hero.gold >= 55, modifier = Modifier.fillMaxWidth()) { Text(if ("Frostward Charm" in state.craftedItems) "Already crafted" else "Craft Frostward Charm") }
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = panelColor(state)), shape = RoundedCornerShape(14.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("⚡ Stormcaller Edge · LEGENDARY", fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.BOLT); Text("Stormcaller Edge · LEGENDARY", fontWeight = FontWeight.Bold) }
                 Text("Recipe: 2 Storm Scales + 2 Storm Essences + 60 Gold · ATK +7 and +8% critical chance.", color = Color.LightGray, fontSize = 12.sp)
                 Button(onClick = onStorm, enabled = "Stormcaller Edge" !in state.craftedItems && (state.inventory["Storm Scale"] ?: 0) >= 2 && (state.inventory["Storm Essence"] ?: 0) >= 2 && state.hero.gold >= 60, modifier = Modifier.fillMaxWidth()) { Text(if ("Stormcaller Edge" in state.craftedItems) "Already crafted" else "Craft Stormcaller Edge") }
             }
         }
         Card(colors = CardDefaults.cardColors(containerColor = panelColor(state)), shape = RoundedCornerShape(14.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("🌪 Windrunner Mantle · EPIC", fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { GameIcon(GameIconKind.WIND); Text("Windrunner Mantle · EPIC", fontWeight = FontWeight.Bold) }
                 Text("Recipe: 3 Ember Fur + 1 Storm Scale + 45 Gold · DEF +2 and +12% dodge chance.", color = Color.LightGray, fontSize = 12.sp)
                 Button(onClick = onWind, enabled = "Windrunner Mantle" !in state.craftedItems && (state.inventory["Ember Fur"] ?: 0) >= 3 && (state.inventory["Storm Scale"] ?: 0) >= 1 && state.hero.gold >= 45, modifier = Modifier.fillMaxWidth()) { Text(if ("Windrunner Mantle" in state.craftedItems) "Already crafted" else "Craft Windrunner Mantle") }
             }

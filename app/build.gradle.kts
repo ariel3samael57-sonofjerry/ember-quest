@@ -12,8 +12,8 @@ android {
         applicationId = "com.emberquest.game"
         minSdk = 24
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.0.0-rc4"
+        versionCode = 14
+        versionName = "1.0.0-rc5"
     }
     buildFeatures { compose = true; buildConfig = true }
     buildTypes {
