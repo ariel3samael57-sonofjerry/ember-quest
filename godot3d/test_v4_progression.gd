@@ -90,8 +90,13 @@ func _test_unlock_chain() -> void:
 	check_eq(prog.unlock_next("caves"), "frost", "unlock: caves boss opens frost")
 	check_eq(prog.unlock_next("frost"), "peak", "unlock: frost boss opens peak")
 	check_eq(prog.unlock_next("peak"), "citadel", "unlock: peak boss opens citadel")
+	# v7: Chapter 2 extends the chain past the Citadel.
+	check_eq(prog.next_locked_area(), "harbor", "unlock: citadel is no longer chain end (v7)")
+	check_eq(prog.unlock_next("citadel"), "harbor", "unlock: citadel boss opens harbor (Chapter 2)")
+	check_eq(prog.unlock_next("harbor"), "library", "unlock: harbor boss opens library")
+	check_eq(prog.unlock_next("library"), "summit", "unlock: library boss opens summit")
 	check_eq(prog.next_locked_area(), "", "unlock: nothing locked at end of chain")
-	check_eq(prog.unlock_next("citadel"), "", "unlock: final boss opens nothing")
+	check_eq(prog.unlock_next("summit"), "", "unlock: final boss opens nothing")
 	check(prog.is_boss_cleared("citadel"), "unlock: citadel boss marked cleared")
 
 	# Locked-area boss victory is a no-op (cannot skip the chain).
@@ -284,14 +289,14 @@ func _test_save_roundtrip_v4() -> void:
 	quests[0]["progress"] = 1
 
 	var data := Prog.serialize(prog.hero, prog.state_dict(), inventory, 2, "frost", quests, 1, "crystal")
-	check_eq(data["version"], 5, "save: version 5 (v5)")
+	check_eq(data["version"], 6, "save: version 6 (v7)")
 	check_eq(data["current_area"], "frost", "save v4: current area stored")
 	check(data.has("progression"), "save v4: progression block present")
 
 	# Through real JSON (floats) and back.
 	var parsed: Variant = JSON.parse_string(JSON.stringify(data))
 	var state := Prog.deserialize(parsed)
-	check_eq(state["version"], 5, "save: deserialized version 5 (v5)")
+	check_eq(state["version"], 6, "save: deserialized version 6 (v7)")
 	check_eq(state["hero"]["level"], 5, "save v4: level round-trips")
 	check(state["hero"]["level"] is int, "save v4: JSON float coerced to int")
 	check_eq(state["hero"]["gold"], 321, "save v4: gold round-trips")
@@ -345,7 +350,7 @@ func _v3_save(total_victories: int, current_area: String = "glade") -> Dictionar
 func _test_migration_v3() -> void:
 	# 8 victories: v3 had caves (3) + ridge (7) open -> frost+peak.
 	var state := Prog.migrate_v3(_v3_save(8, "ridge"))
-	check_eq(state["version"], 5, "migrate: version upgraded to 5 (v5)")
+	check_eq(state["version"], 6, "migrate: version upgraded to 6 (v7)")
 	check_eq(state["progression"]["unlocked_areas"], ["glade", "caves", "frost", "peak"], "migrate: 8 victories keeps caves+ridge-tier access")
 	check_eq(state["progression"]["bosses_cleared"], {"glade": true, "caves": true, "frost": true}, "migrate: bosses inferred below highest unlock")
 	check_eq(state["progression"]["unspent_points"], 0, "migrate: unspent defaults 0")
@@ -401,7 +406,7 @@ func _test_save_file_io() -> void:
 	f.store_string(JSON.stringify(_v3_save(8, "caves")))
 	f.close()
 	state = Prog.load_file(path)
-	check_eq(state["version"], 5, "file: v3 file loads as v5")
+	check_eq(state["version"], 6, "file: v3 file loads as v6")
 	check_eq(state["progression"]["unlocked_areas"].size(), 4, "file: v3 file unlocks migrated")
 	DirAccess.remove_absolute(path)
 

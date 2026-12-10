@@ -119,7 +119,7 @@ func _test_quest_data() -> void:
 			check(not seen.has(qid), "quests: id %s is unique" % qid)
 			seen[qid] = true
 			check_eq(Story.quest_chain_index(qid), i, "quests: %s chain index %d" % [qid, i])
-	check_eq(seen.size(), 15, "quests: 15 quests total (5 areas x 3)")
+	check_eq(seen.size(), 24, "quests: 24 quests total (8 areas x 3, v7)")
 	check(Story.quest_by_id("nope").is_empty(), "quests: unknown id returns {}")
 	check_eq(Story.quests_for_area("ridge").size(), 3, "quests: ridge alias resolves to peak")
 	check_eq(Story.area_name("ridge"), "Ember Peak", "quests: ridge alias name")
@@ -373,7 +373,7 @@ func _test_quest_log() -> void:
 	var lines := Story.quest_log_lines(Story.default_state())
 	check(not lines.is_empty(), "log: quest log is non-empty")
 	# 5 area headers + 15 quest rows.
-	check_eq(lines.size(), 20, "log: 5 headers + 15 quest rows")
+	check_eq(lines.size(), 32, "log: 8 headers + 24 quest rows (v7)")
 	for area_id in Story.AREA_ORDER:
 		check(lines.has(Story.area_name(String(area_id))), "log: header for %s" % area_id)
 	var joined := "\n".join(lines)
@@ -423,7 +423,7 @@ func _test_ending_credits() -> void:
 		state = _complete_area_chain(state, String(area_id))
 		state = Story.on_boss_defeat(state, String(area_id))["state"]
 	check(Story.is_finale_complete(state), "ending: finale completes after Citadel boss quest")
-	check_eq(Story.completed_quest_count(state), 15, "ending: all 15 quests complete")
+	check_eq(Story.completed_quest_count(state), 24, "ending: all 24 quests complete (v7)")
 	state = Story.mark_ending_seen(state)
 	check(state["ending_seen"], "ending: ending_seen recorded")
 
@@ -454,7 +454,7 @@ func _test_state_normalization() -> void:
 	check_eq(Story.quest_progress_of(cleaned, "caves_hunt"), 0, "state: negative progress clamps to 0")
 	check(not Story.is_quest_claimed(cleaned, "caves_hunt"), "state: claimed without completion is dropped")
 	check_eq(cleaned["battles"], 0, "state: negative battle count clamps to 0")
-	check_eq(cleaned["quests"].size(), 15, "state: unknown quest ids dropped, all 15 present")
+	check_eq(cleaned["quests"].size(), 24, "state: unknown quest ids dropped, all 24 present (v7)")
 	check_eq(Story.normalize_state(null), Story.default_state(), "state: null state -> defaults")
 	check_eq(Story.normalize_state("junk"), Story.default_state(), "state: non-dict state -> defaults")
 
@@ -471,7 +471,7 @@ func _test_full_playthrough() -> void:
 		var res := Story.claim_all_rewards(state)
 		state = res["state"]
 		Story.apply_reward_to_hero(hero, res["reward"], res["claimed"].size())
-	check_eq(Story.completed_quest_count(state), 15, "playthrough: all 15 quests completed")
+	check_eq(Story.completed_quest_count(state), 24, "playthrough: all 24 quests completed (v7)")
 	check_eq(Story.claimable_quests(state), [], "playthrough: every reward claimed")
 	check(Story.is_finale_complete(state), "playthrough: finale trigger fires")
 	# Reward totals across the whole game (sum of AREA_QUESTS rewards).
@@ -486,7 +486,7 @@ func _test_full_playthrough() -> void:
 	check_eq(hero["gold"] - gold_start, total_gold, "playthrough: hero gold matches quest rewards")
 	check_eq(hero["gems"], 10 + total_gems, "playthrough: hero gems match quest rewards")
 	check_eq(hero["potions"], 2 + total_potions, "playthrough: hero potions match quest rewards")
-	check_eq(hero["quests_completed"], 15, "playthrough: hero quests_completed is 15")
+	check_eq(hero["quests_completed"], 24, "playthrough: hero quests_completed is 24 (v7)")
 	# Final quest log: every row checked.
 	var joined := "\n".join(Story.quest_log_lines(state))
-	check_eq(joined.count("✓"), 15, "playthrough: quest log shows 15 check marks")
+	check_eq(joined.count("✓"), 24, "playthrough: quest log shows 24 check marks (v7)")

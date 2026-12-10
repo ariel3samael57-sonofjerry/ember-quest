@@ -76,7 +76,7 @@ const SHARDS_PER_VICTORY := 1
 const BOSS_SHARD_DROP := 3
 
 # Area ids follow progression.gd AREA_ORDER ("peak", alias "ridge").
-const AREA_ORDER := ["glade", "caves", "frost", "peak", "citadel"]
+const AREA_ORDER := ["glade", "caves", "frost", "peak", "citadel", "harbor", "library", "summit"] # v7: + Chapter 2
 const AREA_ALIASES := {"ridge": "peak"}
 const AREA_NAMES := {
 	"glade": "Ashen Glade",
@@ -84,6 +84,9 @@ const AREA_NAMES := {
 	"frost": "Frostfall Hollow",
 	"peak": "Ember Peak",
 	"citadel": "Obsidian Citadel",
+	"harbor": "Sunken Harbor",
+	"library": "Ashen Library",
+	"summit": "Starfall Summit",
 }
 
 # ---------------------------------------------------------------------------
@@ -121,6 +124,9 @@ const AREA_INTROS := {
 	"frost": "Auroras ripple over endless snow. Frost Wolves prowl the drifts, and the ice itself seems to be watching.",
 	"peak": "Ash drifts like grey snow over glowing lava. Ash Hounds and Magma Imps make every step a warm one.",
 	"citadel": "Broken obsidian towers lean over a violet rune ring. The Citadel's elite Wardens guard the last shards of all.",
+	"harbor": "Half-sunken docks glow with sea-glass lanterns. Tide Crabs click along the planks, and something small and brave is hiding near the boats.",
+	"library": "Burned shelves lean like dominoes in amber light. Page Wraiths drift between the stacks, reading over your shoulder.",
+	"summit": "Fallen stars cool in craters of dark glass. Star Wolves pad through silver dust under a sky full of light.",
 }
 
 # ---------------------------------------------------------------------------
@@ -200,6 +206,48 @@ const AREA_QUESTS := {
 			"title": "Relight the Ember Heart",
 			"flavor": "The Citadel's boss holds the heart's core. Defeat it, and the five lands will glow once more."},
 	],
+	"harbor": [
+		{"id": "harbor_hunt", "area": "harbor", "type": "hunt", "target": "tide_crab", "count": 4,
+			"reward": {"gold": 260, "gems": 0, "potions": 2},
+			"title": "Crabby Docks",
+			"flavor": "Tide Crabs have claimed the harbor planks and pinch every boot. Best 4 of them to reopen the docks."},
+		{"id": "harbor_shards", "area": "harbor", "type": "collect_shards", "target": "ember_shard", "count": 6,
+			"reward": {"gold": 300, "gems": 8, "potions": 0},
+			"title": "Lanterns of the Deep",
+			"flavor": "Shards washed up with the tide glimmer between the boats. Gather 6 — and keep an eye out for a small fox with ember-bright fur."},
+		{"id": "harbor_boss", "area": "harbor", "type": "boss", "target": "area_boss", "count": 1,
+			"reward": {"gold": 400, "gems": 10, "potions": 2},
+			"title": "The Tide Leviathan",
+			"flavor": "The harbor's boss rises from the deep, and the little Ember Fox is counting on you. Defeat it — a loyal friend will join your road."},
+	],
+	"library": [
+		{"id": "library_hunt", "area": "library", "type": "hunt", "target": "page_wraith", "count": 5,
+			"reward": {"gold": 340, "gems": 0, "potions": 2},
+			"title": "Shhh!",
+			"flavor": "Page Wraiths rustle and whisper through the stacks. Quiet 5 of them so the library can rest."},
+		{"id": "library_shards", "area": "library", "type": "collect_shards", "target": "ember_shard", "count": 7,
+			"reward": {"gold": 380, "gems": 9, "potions": 0},
+			"title": "Sparks Between Pages",
+			"flavor": "Shards glow like bookmarks in the burned halls. Collect 7 from your victories among the shelves."},
+		{"id": "library_boss", "area": "library", "type": "boss", "target": "area_boss", "count": 1,
+			"reward": {"gold": 480, "gems": 12, "potions": 2},
+			"title": "The Last Librarian",
+			"flavor": "The library's boss guards the final shelf of the Shattered Crown's tale. Defeat it to climb toward Starfall Summit."},
+	],
+	"summit": [
+		{"id": "summit_hunt", "area": "summit", "type": "hunt", "target": "star_wolf", "count": 5,
+			"reward": {"gold": 420, "gems": 0, "potions": 2},
+			"title": "Wolves of Silver Dust",
+			"flavor": "Star Wolves circle the craters, eyes bright as comets. Best 5 of them to clear the summit path."},
+		{"id": "summit_shards", "area": "summit", "type": "collect_shards", "target": "ember_shard", "count": 8,
+			"reward": {"gold": 460, "gems": 10, "potions": 0},
+			"title": "Gathering Starlight",
+			"flavor": "The last shards fell with the stars themselves. Gather the final 8 to mend the Shattered Crown."},
+		{"id": "summit_boss", "area": "summit", "type": "boss", "target": "area_boss", "count": 1,
+			"reward": {"gold": 600, "gems": 15, "potions": 3},
+			"title": "Mend the Shattered Crown",
+			"flavor": "The summit's boss holds the crown's last piece above the clouds. Defeat it, and the eight lands will shine as one."},
+	],
 }
 
 # ---------------------------------------------------------------------------
@@ -248,6 +296,31 @@ const MERCHANT_LINES := {
 		"Final-boss special: potions, elixirs, and my very best good-luck smile. The smile is free.",
 		"When the Ember Heart relights, I shall open a stall with a view. You will always be welcome there.",
 	],
+
+	"harbor": [
+		"Mind the planks — the Tide Crabs redecorated. Potions are dry, I promise!",
+		"A little fox with ember fur watches my stall. Brave thing. I leave it crumbs.",
+		"Pearls, shards, gems — the tide brings me all sorts of treasure. And customers!",
+		"The Leviathan out there sings at night. Terrible singing. Wonderful for business, somehow.",
+		"Sea-glass lanterns, fresh potions, and my best harbor smile. What'll it be?",
+		"Your lantern looks right at home here. The docks approve of you, knight.",
+	],
+	"library": [
+		"Shhh — oh, it's you! The Page Wraiths gossip about your victories.",
+		"Every potion comes with a free bookmark. Every bookmark comes with a free potion. Circle of life.",
+		"The Ink Imps keep signing my ledger. Their handwriting is dreadful.",
+		"A quiet shop for loud adventures. Elixirs are in the poetry section.",
+		"Read any good quests lately? I stock the finest supplies for all of them.",
+		"The last shelf holds the crown's tale. Mind the boss — he takes fines VERY seriously.",
+	],
+	"summit": [
+		"Welcome to the top of the world! Mind the craters, they're still warm.",
+		"Star Wolves stole my scarf. It looks better on them, honestly.",
+		"Comet Sprites keep trying to pay with starlight. I accept gold. And gems. And starlight, fine.",
+		"Almost there, knight. The crown's last piece glitters just above us.",
+		"Hot potions for cold summits — that's my motto. Also my entire business plan.",
+		"When the crown is mended, I'll open a stall under the stars. Front-row seats, friend.",
+	],
 	"generic": [
 		"Welcome, traveller! Potions, elixirs, and fair prices — that is my whole philosophy.",
 		"Another adventure, another restock. A wise knight prepares.",
@@ -272,6 +345,17 @@ const BOSS_TAUNTS := {
 		"FEEL THE CHILL OF FROSTFALL! Mind your toes — frostbite is terribly rude.",
 		"You bring a lantern to MY snowfield? How thoughtful. I shall admire it... from over there.",
 		"A thousand winters I have stood here. You are the first visitor to bring their own sunshine.",
+	],
+
+	"boss_tide": [
+		"THE TIDE BOWS TO ME! Well, it splashes. Splashing is basically bowing. FACE THE SPLASH!",
+		"Little knight, little lantern, little fox — the deep has been expecting you all!",
+		"I have guarded these docks for a century. The crabs bring me snacks. BEHOLD MY SNACKS!",
+	],
+	"boss_star": [
+		"THE STARS THEMSELVES WATCH THIS BATTLE! They brought popcorn. Probably. FACE ME!",
+		"You climbed all this way for a crown piece? Admirable. Annoying, but admirable!",
+		"I am the Warden of Starfall! My robe has pockets. In the pockets: DESTINY. And lint.",
 	],
 	"boss_storm": [
 		"THE SKY ITSELF ROARS FOR ME! Mostly. Sometimes it is just the wind. TODAY IT ROARS!",
@@ -328,6 +412,55 @@ const ENDING_PANELS := [
 ]
 const ENDING_TEXT := "The Ember Heart is whole again, and its light warms all five lands. Ash, the young knight who carried every spark home, is a hero of the Glade, the Caves, the Hollow, the Peak, and the Citadel. Thank you for playing Ember Quest — the adventure continues whenever you wish to roam the bright roads again."
 
+
+# ---------------------------------------------------------------------------
+# v7 Chapter 2 — "The Shattered Crown"
+# ---------------------------------------------------------------------------
+const CHAPTER2_INTRO_PANELS := [
+	{
+		"title": "A Crown in Pieces",
+		"body": "With the Ember Heart relit, an old sailor told Ash of another treasure: the Starfall Crown, whose light once guided ships home. When the Heart shattered, the crown broke too — its pieces scattered to a sunken harbor, a burned library, and a summit where stars fall.",
+		"icon": "crown",
+	},
+	{
+		"title": "Three New Lands",
+		"body": "Beyond the Citadel lie three lands the Heart's light has only just reached. Tide Crabs pinch the harbor docks, Page Wraiths haunt the library stacks, and Star Wolves circle the summit craters. Each land guards a piece of the crown — and a mighty boss.",
+		"icon": "map",
+	},
+	{
+		"title": "A Small Brave Fox",
+		"body": "At the Sunken Harbor, a little Ember Fox with fire-bright fur has been guarding the boats all alone. Free the harbor, and the fox will trot at Ash's side — a warm spark of courage for the road ahead. The second chapter begins!",
+		"icon": "fox",
+	},
+]
+const CHAPTER2_ENDING_PANELS := [
+	{
+		"title": "The Crown Mended",
+		"body": "Piece by piece — harbor pearl, library gold, summit starlight — the Starfall Crown came together in Ash's hands. As the last piece clicked home, a gentle light rose into the sky and settled over all eight lands like a friendly constellation.",
+		"icon": "crown",
+	},
+	{
+		"title": "Ships Come Home",
+		"body": "That night, every ship on the dark water saw the crown's light and steered safely home. The library's pages settled into quiet stories, the summit's craters cooled into gardens of glass flowers, and the harbor lanterns burned brighter than ever.",
+		"icon": "ship",
+	},
+	{
+		"title": "Two Lights, One Road",
+		"body": "Ash placed the crown beside the Ember Heart, the little Ember Fox curled up between them, and the merchant — true to the promise — opened a stall with a view of both. 'We carried the sparks,' Ash said. 'Now the whole sky helps carry them too.'",
+		"icon": "lantern",
+	},
+]
+const CHAPTER2_ENDING_TEXT := "The Starfall Crown is whole, the Ember Heart burns bright, and all eight lands shine as one. Ash and the Ember Fox walk the bright roads together — thank you for playing Chapter 2 of Ember Quest!"
+
+## True once the Summit boss quest is complete — the Chapter 2 ending trigger.
+static func is_chapter2_complete(state: Dictionary) -> bool:
+	return is_quest_completed(state, "summit_boss")
+
+
+## Chapter (1 or 2) an area belongs to.
+static func chapter_of_area(area_id: String) -> int:
+	return 2 if ["harbor", "library", "summit"].has(normalize_area_id(area_id)) else 1
+
 const CREDITS_LINES := [
 	"EMBER QUEST",
 	"A tiny 3D adventure of courage, lanterns, and ember shards.",
@@ -336,7 +469,7 @@ const CREDITS_LINES := [
 	"",
 	"3D MODELS & PROPS (all CC0 1.0 Universal — public domain):",
 	"KayKit Character Pack: Adventurers 1.0 by Kay Lousberg (KayKit) — hero knight and mage models.",
-	"Quaternius Animated Monsters, RPG Characters, and Ultimate Animated Animals by Quaternius (quaternius.com) — slime, goblin, wolf, golem, imp, spider, and drake models.",
+	"Quaternius Animated Monsters, RPG Characters, and Ultimate Animated Animals by Quaternius (quaternius.com) — slime, goblin, wolf, golem, imp, spider, and drake models. The Ember Fox companion is the Quaternius wolf retinted in ember orange (Chapter 2).",
 	"Kenney Nature Kit 2.1 by Kenney (kenney.nl) — trees, rocks, and stage props.",
 	"All models and props are CC0 1.0: free to use for any purpose, no attribution required — credited here with thanks. Full asset list and source URLs: ASSETS.md in the project.",
 	"",
@@ -377,6 +510,8 @@ static func default_state() -> Dictionary:
 		"intro_seen": false,
 		"intro_skipped": false,
 		"ending_seen": false,
+		"chapter2_intro_seen": false,
+		"chapter2_ending_seen": false,
 		"battles": 0,
 		"shop_visits": 0,
 		"quests": quests,
@@ -395,6 +530,8 @@ static func normalize_state(raw: Variant) -> Dictionary:
 	state["intro_seen"] = bool(data.get("intro_seen", false))
 	state["intro_skipped"] = bool(data.get("intro_skipped", false))
 	state["ending_seen"] = bool(data.get("ending_seen", false))
+	state["chapter2_intro_seen"] = bool(data.get("chapter2_intro_seen", false))
+	state["chapter2_ending_seen"] = bool(data.get("chapter2_ending_seen", false))
 	state["battles"] = maxi(int(data.get("battles", 0)), 0)
 	state["shop_visits"] = maxi(int(data.get("shop_visits", 0)), 0)
 	var raw_quests: Variant = data.get("quests", {})
@@ -431,6 +568,24 @@ static func mark_ending_seen(state: Dictionary) -> Dictionary:
 	var out := normalize_state(state)
 	out["ending_seen"] = true
 	return out
+
+
+static func mark_chapter2_intro_seen(state: Dictionary) -> Dictionary:
+	var out := normalize_state(state)
+	out["chapter2_intro_seen"] = true
+	return out
+
+
+static func mark_chapter2_ending_seen(state: Dictionary) -> Dictionary:
+	var out := normalize_state(state)
+	out["chapter2_ending_seen"] = true
+	return out
+
+
+## Chapter 2 intro trigger: Citadel boss quest done, intro not yet seen.
+static func should_show_chapter2_intro(state: Dictionary) -> bool:
+	var out := normalize_state(state)
+	return is_finale_complete(out) and not bool(out.get("chapter2_intro_seen", false))
 
 
 ## True once the Citadel boss quest is complete — the ending trigger.
@@ -694,7 +849,10 @@ static func merchant_lines_for(area_id: String) -> Array:
 
 
 ## Boss kind id for a bosses-defeated count (mirrors GameLogic.boss_kind_id).
-static func boss_kind_id(bosses_defeated_count: int) -> String:
+static func boss_kind_id(bosses_defeated_count: int, area_id: String = "") -> String:
+	# v7: Chapter 2 areas rotate tide/star (mirrors GameLogic.boss_kind_id).
+	if ["harbor", "library", "summit"].has(normalize_area_id(area_id)):
+		return "boss_tide" if bosses_defeated_count % 2 == 0 else "boss_star"
 	match posmod(bosses_defeated_count, 3):
 		1:
 			return "boss_frost"

@@ -86,11 +86,11 @@ func boss_logic(bosses_defeated_count: int, area_id: String = "glade") -> GameLo
 
 # ---------------------------------------------------------------------------
 func _test_area_table() -> void:
-	check_eq(GL.AREAS.size(), 5, "five areas in v4")
+	check_eq(GL.AREAS.size(), 8, "eight areas in v7 (5 + Chapter 2)")
 	var ids: Array = []
 	for area in GL.AREAS:
 		ids.append(area["id"])
-	check_eq(ids, ["glade", "caves", "frost", "ridge", "citadel"], "area order glade->caves->frost->ridge->citadel")
+	check_eq(ids, ["glade", "caves", "frost", "ridge", "citadel", "harbor", "library", "summit"], "area order glade->...->citadel->harbor->library->summit (v7)")
 	var frost := GL.area_by_id("frost")
 	check_eq(frost["name"], "Frost Hollow", "frost display name")
 	check_eq(frost["unlock_victories"], 5, "frost unlocks at 5 victories")
@@ -151,7 +151,7 @@ func _test_roster_rotation() -> void:
 func _test_new_family_scaling() -> void:
 	# Frost (scale = level + 3)
 	var e := GL.make_enemy("frost_slime", 1, "frost") # scale 4
-	check_eq(e["name"], "Frost Frost Slime", "frost slime name (Kotlin prefix quirk)")
+	check_eq(e["name"], "Frost Slime", "frost slime name (v7 naming fix)")
 	check_eq(e["hp"], 62, "frost slime hp = 30 + 4*8")
 	check_eq(e["attack"], 14, "frost slime atk = 6 + 4*2")
 	check_eq(e["defense"], 3, "frost slime def = 1 + 4/2")
@@ -172,7 +172,7 @@ func _test_new_family_scaling() -> void:
 	check_eq(e["attack"], 20, "frost acolyte atk")
 	# Ridge / Ember Peak (scale = level + 4)
 	e = GL.make_enemy("ember_wolf", 1, "ridge") # scale 5
-	check_eq(e["name"], "Ember Ember Wolf", "ridge wolf name (Kotlin prefix quirk)")
+	check_eq(e["name"], "Ember Wolf", "ridge wolf name (v7 naming fix)")
 	check_eq(e["hp"], 79, "ridge wolf hp = 39 + 5*8")
 	e = GL.make_enemy("ash_hound", 2, "ridge") # scale 6
 	check_eq(e["name"], "Ember Ash Hound", "ash hound name")

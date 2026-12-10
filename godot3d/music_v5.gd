@@ -12,6 +12,10 @@ class_name MusicV5
 ##   boss    -> music_boss.ogg     (v5: battle x1.15 + low pulse train)
 ##   map     -> music_map.ogg      (v5: calm title variant)
 ##   title   -> music_title.ogg    (v3 original)
+## v7 Chapter 2:
+##   harbor  -> music_harbor.ogg   (battle -2st, slow, watery echo)
+##   library -> music_library.ogg  (title -4st, dusty, slow)
+##   summit  -> music_summit.ogg   (battle +4st, bright, spacious echo)
 ##
 ## Area-id dialects: GameLogic/battle.gd use "caves" and "ridge";
 ## Progression/MapScreen use "caves" and "peak". Both are accepted
@@ -41,6 +45,9 @@ const TRACK_PATHS := {
 	"frost": "res://assets/audio/music_frost.ogg",
 	"peak": "res://assets/audio/music_peak.ogg",
 	"citadel": "res://assets/audio/music_citadel.ogg",
+	"harbor": "res://assets/audio/music_harbor.ogg",
+	"library": "res://assets/audio/music_library.ogg",
+	"summit": "res://assets/audio/music_summit.ogg",
 	"boss": "res://assets/audio/music_boss.ogg",
 	"map": "res://assets/audio/music_map.ogg",
 	"title": "res://assets/audio/music_title.ogg",
@@ -53,6 +60,9 @@ const AREA_TRACK_KEYS := {
 	"frost": "frost",
 	"peak": "peak",
 	"citadel": "citadel",
+	"harbor": "harbor",
+	"library": "library",
+	"summit": "summit",
 }
 
 ## Non-canonical area ids seen across GameLogic / Progression / MapScreen.
@@ -73,6 +83,9 @@ const TRACK_DEFAULT_DB := {
 	"frost": -13.0,
 	"peak": -13.0,
 	"citadel": -13.0,
+	"harbor": -13.0,
+	"library": -13.0,
+	"summit": -13.0,
 	"boss": -12.0,
 	"map": -14.0,
 	"title": -10.0,

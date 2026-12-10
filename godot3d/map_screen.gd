@@ -93,6 +93,9 @@ const AREA_COLORS := {
 	"frost": Color(0.2, 0.55, 0.7),
 	"peak": Color(0.8, 0.32, 0.1),
 	"citadel": Color(0.3, 0.14, 0.42),
+	"harbor": Color(0.1, 0.5, 0.55),
+	"library": Color(0.55, 0.38, 0.16),
+	"summit": Color(0.22, 0.3, 0.65),
 }
 
 
@@ -199,8 +202,15 @@ func build(state: Dictionary) -> Control:
 	path_box.add_theme_constant_override("separation", 10)
 	scroll.add_child(path_box)
 
+	var ch1 := _label("CHAPTER 1 — THE EMBER HEART", 36, COL_GOLD)
+	ch1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	path_box.add_child(ch1)
 	for i in Prog.AREA_ORDER.size():
 		var area_id := String(Prog.AREA_ORDER[i])
+		if area_id == "harbor":
+			var ch2 := _label("CHAPTER 2 — THE SHATTERED CROWN", 36, COL_GOLD)
+			ch2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			path_box.add_child(ch2)
 		if i > 0:
 			var connector := PathConnector.new()
 			connector.name = "Path_" + area_id

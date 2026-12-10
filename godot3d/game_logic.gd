@@ -72,6 +72,10 @@ const AREAS := [
 	{"id": "frost", "name": "Frost Hollow", "subtitle": "Aurora-lit snowfields stalked by ice-beasts.", "unlock_victories": 5, "enemy_scale": 3},
 	{"id": "ridge", "name": "Ember Peak", "subtitle": "Ash storms hide fierce fire-beasts.", "unlock_victories": 7, "enemy_scale": 4},
 	{"id": "citadel", "name": "Obsidian Citadel", "subtitle": "A shattered fortress full of elite foes.", "unlock_victories": 13, "enemy_scale": 7},
+	# v7 Chapter 2 — "The Shattered Crown" (boss-gated after the Citadel).
+	{"id": "harbor", "name": "Sunken Harbor", "subtitle": "Tide-worn docks where the drowned still wander.", "unlock_victories": 20, "enemy_scale": 9},
+	{"id": "library", "name": "Ashen Library", "subtitle": "Burned halls where pages whisper back.", "unlock_victories": 26, "enemy_scale": 11},
+	{"id": "summit", "name": "Starfall Summit", "subtitle": "A peak where fallen stars still burn.", "unlock_victories": 33, "enemy_scale": 13},
 ]
 
 # Enemy families — BattleEngine.kt:176-190. "cycle" = (level - 1) % 4.
@@ -102,6 +106,18 @@ const ENEMY_FAMILIES := [
 	{"id": "citadel_sentinel", "cycle": -1, "name": "Citadel Sentinel", "drop": "Sentinel Plate", "base_hp": 58, "bonus_drop": "Warden Plate", "bonus_drop_chance": 0.16},
 	{"id": "void_acolyte", "cycle": -1, "name": "Void Acolyte", "drop": "Void Shard", "base_hp": 46, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.18},
 	{"id": "warden_elite", "cycle": -1, "name": "Warden Elite", "drop": "Obsidian Shard", "base_hp": 66, "bonus_drop": "Warden Plate", "bonus_drop_chance": 0.20},
+	# v7 Chapter 2 families. Names never start with the area prefix word
+	# (Sunken/Ashen/Starfall) so the v7 naming fix yields clean names like
+	# "Sunken Tide Crab" / "Starfall Comet Sprite".
+	{"id": "tide_crab", "cycle": -1, "name": "Tide Crab", "drop": "Harbor Pearl", "base_hp": 62, "bonus_drop": "Moonleaf", "bonus_drop_chance": 0.16},
+	{"id": "harbor_wraith", "cycle": -1, "name": "Harbor Wraith", "drop": "Tide Shroud", "base_hp": 58, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.16},
+	{"id": "pearl_golem", "cycle": -1, "name": "Pearl Golem", "drop": "Harbor Pearl", "base_hp": 78, "bonus_drop": "Warden Plate", "bonus_drop_chance": 0.16},
+	{"id": "page_wraith", "cycle": -1, "name": "Page Wraith", "drop": "Burned Page", "base_hp": 64, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.18},
+	{"id": "ink_imp", "cycle": -1, "name": "Ink Imp", "drop": "Ink Vial", "base_hp": 54, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.14},
+	{"id": "tome_sentinel", "cycle": -1, "name": "Tome Sentinel", "drop": "Gilded Bookmark", "base_hp": 82, "bonus_drop": "Warden Plate", "bonus_drop_chance": 0.16},
+	{"id": "comet_sprite", "cycle": -1, "name": "Comet Sprite", "drop": "Star Iron", "base_hp": 66, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.16},
+	{"id": "star_wolf", "cycle": -1, "name": "Star Wolf", "drop": "Star Pelt", "base_hp": 72, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.15},
+	{"id": "meteor_golem", "cycle": -1, "name": "Meteor Golem", "drop": "Star Iron", "base_hp": 90, "bonus_drop": "Warden Plate", "bonus_drop_chance": 0.18},
 ]
 
 # Per-area rosters, indexed by the same (level - 1) % 4 cycle as Kotlin's
@@ -113,6 +129,9 @@ const AREA_ROSTERS := {
 	"frost": ["frost_slime", "frost_wolf", "ice_golem", "frost_acolyte"],
 	"ridge": ["ember_wolf", "ash_hound", "magma_imp", "ridge_drake_whelp"],
 	"citadel": ["citadel_sentinel", "void_acolyte", "warden_elite", "obsidian_warden"],
+	"harbor": ["tide_crab", "harbor_wraith", "pearl_golem", "tide_crab"],
+	"library": ["page_wraith", "ink_imp", "tome_sentinel", "page_wraith"],
+	"summit": ["comet_sprite", "star_wolf", "meteor_golem", "star_wolf"],
 }
 # Back-compat alias (v3 name for the caves roster).
 const CAVERN_ROSTER := ["ember_imp", "cave_goblin", "stone_golem", "obsidian_warden"]
@@ -132,6 +151,16 @@ const FAMILY_MODELS := {
 	"citadel_sentinel": {"asset": "res://assets/sentinel.glb", "restyle": "obsidian: dark tint, purple eye glow, rune trim", "target_height": 2.3},
 	"void_acolyte": {"asset": "res://assets/warden_mage.glb", "restyle": "void: deep purple tint, violet orb, void rune ring", "target_height": 2.1},
 	"warden_elite": {"asset": "res://assets/warden_mage.glb", "restyle": "elite: obsidian + gold trim, larger scale, brighter core", "target_height": 2.6},
+	# v7 Chapter 2 restyles (existing CC0 meshes, palette/material passes).
+	"tide_crab": {"asset": "res://assets/spider.glb", "restyle": "tide: teal barnacle shell, pearl accents", "target_height": 1.1},
+	"harbor_wraith": {"asset": "res://assets/warden_mage.glb", "restyle": "drowned: deep teal robe, sea-glass orb", "target_height": 2.2},
+	"pearl_golem": {"asset": "res://assets/golem.glb", "restyle": "pearl: pale nacre stone, pearl core", "target_height": 2.7},
+	"page_wraith": {"asset": "res://assets/warden_mage.glb", "restyle": "parchment: cream/sepia robe, amber orb", "target_height": 2.2},
+	"ink_imp": {"asset": "res://assets/imp.glb", "restyle": "ink: near-black skin, violet ink glow", "target_height": 1.15},
+	"tome_sentinel": {"asset": "res://assets/sentinel.glb", "restyle": "tome: leather brown + gold trim, amber eyes", "target_height": 2.4},
+	"comet_sprite": {"asset": "res://assets/imp.glb", "restyle": "comet: star-blue skin, bright cyan glow", "target_height": 1.15},
+	"star_wolf": {"asset": "res://assets/wolf.glb", "restyle": "star: midnight fur, silver star specks, cyan eyes", "target_height": 1.25},
+	"meteor_golem": {"asset": "res://assets/golem.glb", "restyle": "meteor: dark iron stone, orange-hot cracks", "target_height": 2.8},
 }
 
 # v4 boss model map: boss kind id (boss_enemy "id") -> model + restyle +
@@ -140,6 +169,9 @@ const BOSS_MODELS := {
 	"boss_frost": {"asset": "res://assets/golem.glb", "restyle": "Frost Colossus: ice golem, cyan core, frost breath particles", "scale_mult": 1.6, "target_height": 4.1},
 	"boss_storm": {"asset": "res://assets/drake_whelp.glb", "restyle": "Storm Drake: drake at 2.2x, storm-grey/blue palette, lightning arcs", "scale_mult": 2.2, "target_height": 3.5},
 	"boss_guardian": {"asset": "res://assets/warden_mage.glb", "restyle": "Guardian: obsidian warden-mage, gold-trim elite pass", "scale_mult": 1.3, "target_height": 3.2},
+	# v7 Chapter 2 bosses.
+	"boss_tide": {"asset": "res://assets/drake_whelp.glb", "restyle": "Tide Leviathan: drake at 2.4x, deep-sea teal, pearl horns", "scale_mult": 2.4, "target_height": 3.8},
+	"boss_star": {"asset": "res://assets/warden_mage.glb", "restyle": "Starfall Warden: midnight robe, silver star trim, bright core", "scale_mult": 1.5, "target_height": 3.6},
 }
 
 # ---------------------------------------------------------------------------
@@ -166,6 +198,9 @@ var mode_crit_mult := 1.0 # multiplies CRIT_MULTIPLIER on crits (3x daily => 2.0
 var mode_block_potion := false
 var mode_block_defend := false
 var mode_quick_cd_override := -1 # >=0 replaces QUICK_STRIKE_COOLDOWN
+# v7 hooks (set by battle.gd; neutral defaults keep parity paths untouched):
+var revive_available := false # a Revive Feather is ready: first lethal hit revives at 50% HP
+var companion_heal := 0 # Ember Fox "Warm Embers": HP healed after each enemy turn
 var quick_cd := 0
 var fire_cd := 0
 var evade_cd := 0
@@ -291,7 +326,9 @@ static func family_by_cycle(cycle: int) -> Dictionary:
 ##   defense = 1 + scale / 2   (Kotlin Int division, truncates)
 ##   goldReward = 12 + scale * 3;  xpReward = 16 + scale * 5
 ##   prefix = "" in the Glade, else first word of area name + " "
-## QUIRK preserved: Citadel Warden becomes "Obsidian Obsidian Warden".
+## v7 NAMING FIX: the prefix is skipped when the family name already starts
+## with it, so "Frost Acolyte" in Frost Hollow stays "Frost Acolyte" (was
+## "Frost Frost Acolyte") and "Obsidian Warden" in the Citadel stays clean.
 static func make_enemy(enemy_id: String, level: int, area_id: String) -> Dictionary:
 	var area := area_by_id(area_id)
 	var family := family_by_id(enemy_id)
@@ -299,7 +336,9 @@ static func make_enemy(enemy_id: String, level: int, area_id: String) -> Diction
 	var hp: int = int(family["base_hp"]) + scale * 8
 	var prefix := ""
 	if area["id"] != "glade":
-		prefix = String(area["name"]).split(" ")[0] + " "
+		var word := String(area["name"]).split(" ")[0]
+		if not String(family["name"]).begins_with(word + " "):
+			prefix = word + " "
 	return {
 		"id": family["id"], "name": prefix + String(family["name"]),
 		"hp": hp, "max_hp": hp,
@@ -333,7 +372,10 @@ static func initial_enemy() -> Dictionary:
 
 
 ## Boss kind id for a bosses-defeated count (BattleEngine.kt:211 rotation).
-static func boss_kind_id(bosses_defeated_count: int) -> String:
+## v7: Chapter 2 areas rotate the two new kinds (tide/star) instead.
+static func boss_kind_id(bosses_defeated_count: int, area_id: String = "") -> String:
+	if area_id == "harbor" or area_id == "library" or area_id == "summit":
+		return "boss_tide" if bosses_defeated_count % 2 == 0 else "boss_star"
 	match bosses_defeated_count % 3:
 		1:
 			return "boss_frost"
@@ -360,6 +402,21 @@ static func boss_enemy(bosses_defeated_count: int, hero_level: int, area_id: Str
 	var area := area_by_id(area_id)
 	var level: int = hero_level + int(area["enemy_scale"])
 	var area_name := String(area["name"])
+	# v7 Chapter 2 bosses rotate tide/star.
+	if area_id == "harbor" or area_id == "library" or area_id == "summit":
+		if bosses_defeated_count % 2 == 0:
+			var thp := 140 + level * 14
+			var tatk := 13 + level * 11 / 4
+			return {"id": "boss_tide", "name": area_name + " Tide Leviathan", "hp": thp, "max_hp": thp,
+				"attack": tatk, "base_attack": tatk, "defense": 3 + level * 3 / 4,
+				"gold_reward": 110 + level * 9, "xp_reward": 80 + level * 9,
+				"drop": "Harbor Pearl", "is_boss": true, "enraged": false, "bonus_drop": "", "bonus_drop_chance": 0.0}
+		var shp := 135 + level * 15
+		var satk := 14 + level * 11 / 4
+		return {"id": "boss_star", "name": area_name + " Starfall Warden", "hp": shp, "max_hp": shp,
+			"attack": satk, "base_attack": satk, "defense": 4 + level * 3 / 4,
+			"gold_reward": 120 + level * 9, "xp_reward": 85 + level * 9,
+			"drop": "Star Iron", "is_boss": true, "enraged": false, "bonus_drop": "", "bonus_drop_chance": 0.0}
 	match bosses_defeated_count % 3:
 		1:
 			var hp := 125 + level * 12
@@ -405,6 +462,10 @@ static func story_enemy(chapter: int, hero_level: int, area_id: String) -> Dicti
 ## checks at :145/:150 which pass ignoreCase = true). Preserved.
 static func boss_move_name(enemy_dict: Dictionary) -> String:
 	var enemy_name := String(enemy_dict.get("name", ""))
+	if enemy_name.contains("Tide"):
+		return "TIDEBREAK"
+	if enemy_name.contains("Starfall"):
+		return "STARFALL"
 	if enemy_name.contains("Frost"):
 		return "FROSTFALL"
 	if enemy_name.contains("Storm"):
@@ -967,8 +1028,22 @@ func enemy_turn() -> Array:
 		_push_log("Lingering embers deal 3 additional damage.")
 		events.append({"type": "embers", "damage": BOSS_EMBERS_DAMAGE, "hero_hp_after": hero["hp"]})
 
+	# v7 companion heal: after the enemy strike, before defeat is judged.
+	if companion_heal > 0 and int(hero["hp"]) > 0 and int(hero["hp"]) < int(hero["max_hp"]):
+		var healed := mini(companion_heal, int(hero["max_hp"]) - int(hero["hp"]))
+		hero["hp"] = int(hero["hp"]) + healed
+		_push_log("Your Ember Fox's warmth restores %d HP." % healed)
+		events.append({"type": "companion_heal", "healed": healed, "hero_hp_after": hero["hp"]})
+
 	_commit_round()
 	var defeated := int(hero["hp"]) <= 0
+	# v7 Revive Feather: the first lethal blow revives at 50% HP instead.
+	if defeated and revive_available:
+		revive_available = false
+		hero["hp"] = int(ceil(float(int(hero["max_hp"])) * 0.5))
+		_push_log("The Revive Feather flares! You rise again with %d HP." % int(hero["hp"]))
+		events.append({"type": "revived", "hero_hp_after": hero["hp"]})
+		defeated = false
 	if defeated:
 		_push_log("You fell in battle. Rest to recover; your currency is safe.") # BattleEngine.kt:159
 		_battle_over = true

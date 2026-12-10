@@ -112,7 +112,7 @@ const GL := preload("game_logic.gd")
 # Constants
 # ---------------------------------------------------------------------------
 const SAVE_PATH := "user://emberquest_save.json" # same file as v3 (GameLogic.SAVE_PATH)
-const SAVE_VERSION := 5 # v5 adds top-level "story" + "modes_bests" blocks
+const SAVE_VERSION := 6 # v6 adds top-level "crafting" + "companion" + "achievements" blocks (v5: story + modes_bests)
 const LEGACY_SAVE_VERSION := 1 # v3 prototype wrote GameLogic.SAVE_VERSION = 1
 
 const POTION_PRICE := 15
@@ -158,11 +158,15 @@ const CHARM_DEFS := {
 	"frost": {"id": "frostward_charm", "name": "Frostward Charm", "crit_bonus": 0.0, "atk_bonus": 0, "def_bonus": 0, "max_hp_bonus": 10, "desc": "+10 Max HP"},
 	"peak": {"id": "stormcaller_charm", "name": "Stormcaller Charm", "crit_bonus": 0.0, "atk_bonus": 3, "def_bonus": 0, "max_hp_bonus": 0, "desc": "+3 Attack"},
 	"citadel": {"id": "obsidian_crown", "name": "Obsidian Crown", "crit_bonus": 0.05, "atk_bonus": 0, "def_bonus": 2, "max_hp_bonus": 0, "desc": "+5% critical chance, +2 Defense"},
+	# v7 Chapter 2 charms.
+	"harbor": {"id": "tidepearl_charm", "name": "Tidepearl Charm", "crit_bonus": 0.0, "atk_bonus": 0, "def_bonus": 0, "max_hp_bonus": 15, "desc": "+15 Max HP"},
+	"library": {"id": "sageleaf_charm", "name": "Sageleaf Charm", "crit_bonus": 0.05, "atk_bonus": 2, "def_bonus": 0, "max_hp_bonus": 0, "desc": "+5% critical chance, +2 Attack"},
+	"summit": {"id": "starfall_crown", "name": "Starfall Crown", "crit_bonus": 0.05, "atk_bonus": 3, "def_bonus": 2, "max_hp_bonus": 10, "desc": "+5% critical chance, +3 Attack, +2 Defense, +10 Max HP"},
 }
 
 ## Suggested hero level per area (map preview default; coordinator may
 ## override via state["recommended_levels"]).
-const RECOMMENDED_LEVELS := {"glade": 1, "caves": 3, "frost": 5, "peak": 7, "citadel": 10}
+const RECOMMENDED_LEVELS := {"glade": 1, "caves": 3, "frost": 5, "peak": 7, "citadel": 10, "harbor": 12, "library": 14, "summit": 16}
 
 # v4 area chain. unlock_victories = legacy Kotlin threshold, FALLBACK INFO
 # only (migration + hints); the boss gate is the v4 rule. frost and peak
@@ -174,8 +178,12 @@ const AREAS_V4 := [
 	{"id": "frost", "name": "Frostfall Hollow", "subtitle": "Frozen pines hide a colossus of ice.", "unlock_victories": 7},
 	{"id": "peak", "name": "Ember Peak", "subtitle": "Ash storms hide fierce fire-beasts.", "unlock_victories": 7},
 	{"id": "citadel", "name": "Obsidian Citadel", "subtitle": "A shattered fortress full of elite foes.", "unlock_victories": 13},
+	# v7 Chapter 2 (boss-gated: harbor unlocks on the Citadel boss clear).
+	{"id": "harbor", "name": "Sunken Harbor", "subtitle": "Tide-worn docks where the drowned still wander.", "unlock_victories": 20},
+	{"id": "library", "name": "Ashen Library", "subtitle": "Burned halls where pages whisper back.", "unlock_victories": 26},
+	{"id": "summit", "name": "Starfall Summit", "subtitle": "A peak where fallen stars still burn.", "unlock_victories": 33},
 ]
-const AREA_ORDER := ["glade", "caves", "frost", "peak", "citadel"]
+const AREA_ORDER := ["glade", "caves", "frost", "peak", "citadel", "harbor", "library", "summit"]
 const AREA_ALIASES := {"ridge": "peak"} # v3 id -> v4 id
 
 # Hero int fields coerced on load (JSON numbers arrive as floats).
@@ -948,7 +956,7 @@ static func normalize_hero(raw: Variant) -> Dictionary:
 # elixirs = 0, unspent_points = 0; current_area "ridge" -> "peak".
 # ---------------------------------------------------------------------------
 
-static func serialize(hero_dict: Dictionary, progression_state: Dictionary, inventory: Dictionary, bosses_defeated: int, current_area: String, quests: Array = [], story_chapter: int = 0, selected_branch: String = "", story_state: Dictionary = {}, modes_bests: Dictionary = {}) -> Dictionary:
+static func serialize(hero_dict: Dictionary, progression_state: Dictionary, inventory: Dictionary, bosses_defeated: int, current_area: String, quests: Array = [], story_chapter: int = 0, selected_branch: String = "", story_state: Dictionary = {}, modes_bests: Dictionary = {}, v7_state: Dictionary = {}) -> Dictionary:
 	var hero_out := normalize_hero(hero_dict)
 	var prog := _clean_prog_block(progression_state, int(hero_out.get("unspent_points", 0)))
 	hero_out["unspent_points"] = int(prog["unspent_points"])
@@ -965,6 +973,10 @@ static func serialize(hero_dict: Dictionary, progression_state: Dictionary, inve
 		# v5 blocks: stored verbatim; StoryV5/ModesV5 normalize on load.
 		"story": story_state.duplicate(true),
 		"modes_bests": modes_bests.duplicate(true),
+		# v7 blocks: stored verbatim; CraftingV7/CompanionV7/AchievementsV7 normalize on load.
+		"crafting": (v7_state.get("crafting", {}) as Dictionary).duplicate(true) if v7_state.get("crafting", {}) is Dictionary else {},
+		"companion": (v7_state.get("companion", {}) as Dictionary).duplicate(true) if v7_state.get("companion", {}) is Dictionary else {},
+		"achievements": (v7_state.get("achievements", {}) as Dictionary).duplicate(true) if v7_state.get("achievements", {}) is Dictionary else {},
 	}
 
 
@@ -993,6 +1005,10 @@ static func deserialize(data: Dictionary) -> Dictionary:
 		# v5 blocks (v4 saves lack them -> empty; StoryV5/ModesV5 default).
 		"story": (data.get("story", {}) as Dictionary).duplicate(true) if data.get("story", {}) is Dictionary else {},
 		"modes_bests": (data.get("modes_bests", {}) as Dictionary).duplicate(true) if data.get("modes_bests", {}) is Dictionary else {},
+		# v7 blocks (older saves lack them -> empty; v7 modules default).
+		"crafting": (data.get("crafting", {}) as Dictionary).duplicate(true) if data.get("crafting", {}) is Dictionary else {},
+		"companion": (data.get("companion", {}) as Dictionary).duplicate(true) if data.get("companion", {}) is Dictionary else {},
+		"achievements": (data.get("achievements", {}) as Dictionary).duplicate(true) if data.get("achievements", {}) is Dictionary else {},
 	}
 
 
@@ -1025,6 +1041,9 @@ static func migrate_v3(data: Dictionary) -> Dictionary:
 		}),
 		"story": {},
 		"modes_bests": {},
+		"crafting": {},
+		"companion": {},
+		"achievements": {},
 	}
 
 
@@ -1066,8 +1085,8 @@ static func _clean_current_area(raw: String, unlocks: Array) -> String:
 	return String(unlocks[unlocks.size() - 1]) if not unlocks.is_empty() else "glade"
 
 
-static func save_file(path: String, hero_dict: Dictionary, progression_state: Dictionary, inventory: Dictionary, bosses_defeated: int, current_area: String, quests: Array = [], story_chapter: int = 0, selected_branch: String = "", story_state: Dictionary = {}, modes_bests: Dictionary = {}) -> bool:
-	var data := serialize(hero_dict, progression_state, inventory, bosses_defeated, current_area, quests, story_chapter, selected_branch, story_state, modes_bests)
+static func save_file(path: String, hero_dict: Dictionary, progression_state: Dictionary, inventory: Dictionary, bosses_defeated: int, current_area: String, quests: Array = [], story_chapter: int = 0, selected_branch: String = "", story_state: Dictionary = {}, modes_bests: Dictionary = {}, v7_state: Dictionary = {}) -> bool:
+	var data := serialize(hero_dict, progression_state, inventory, bosses_defeated, current_area, quests, story_chapter, selected_branch, story_state, modes_bests, v7_state)
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		return false

@@ -73,7 +73,7 @@ func _test_boss_and_contexts() -> void:
 	check_eq(MV5.track_for_context("map"), "res://assets/audio/music_map.ogg", "map context")
 	check_eq(MV5.track_for_context("boss"), "res://assets/audio/music_boss.ogg", "boss context")
 	check_eq(MV5.track_for_context("frost"), "res://assets/audio/music_frost.ogg", "area as context")
-	check_eq(MV5.all_track_keys().size(), 8, "8 track keys (5 areas + boss + map + title)")
+	check_eq(MV5.all_track_keys().size(), 11, "11 track keys (8 areas + boss + map + title, v7)")
 
 
 func _test_files_exist_and_load() -> void:

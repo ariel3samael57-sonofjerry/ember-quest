@@ -31,6 +31,18 @@ const ENEMY_ASSETS := {
 	"boss_frost": "res://assets/golem.glb",
 	"boss_storm": "res://assets/drake_whelp.glb",
 	"boss_guardian": "res://assets/warden_mage.glb",
+	# v7 Chapter 2 roster + bosses
+	"tide_crab": "res://assets/spider.glb",
+	"harbor_wraith": "res://assets/warden_mage.glb",
+	"pearl_golem": "res://assets/golem.glb",
+	"page_wraith": "res://assets/warden_mage.glb",
+	"ink_imp": "res://assets/imp.glb",
+	"tome_sentinel": "res://assets/sentinel.glb",
+	"comet_sprite": "res://assets/imp.glb",
+	"star_wolf": "res://assets/wolf.glb",
+	"meteor_golem": "res://assets/golem.glb",
+	"boss_tide": "res://assets/drake_whelp.glb",
+	"boss_star": "res://assets/warden_mage.glb",
 }
 const ENEMY_ASSET_FALLBACKS := {
 	"cave_goblin": "res://assets/goblin.glb",
@@ -60,6 +72,17 @@ const ENEMY_HEIGHTS := {
 	"boss_frost": 4.1,
 	"boss_storm": 3.5,
 	"boss_guardian": 3.2,
+	"tide_crab": 1.1,
+	"harbor_wraith": 2.2,
+	"pearl_golem": 2.7,
+	"page_wraith": 2.2,
+	"ink_imp": 1.15,
+	"tome_sentinel": 2.4,
+	"comet_sprite": 1.15,
+	"star_wolf": 1.25,
+	"meteor_golem": 2.8,
+	"boss_tide": 3.8,
+	"boss_star": 3.6,
 }
 const ENEMY_NAMES := {
 	"moss_slime": "Moss Slime",
@@ -81,6 +104,17 @@ const ENEMY_NAMES := {
 	"boss_frost": "Frost Colossus",
 	"boss_storm": "Storm Drake",
 	"boss_guardian": "Guardian",
+	"tide_crab": "Tide Crab",
+	"harbor_wraith": "Harbor Wraith",
+	"pearl_golem": "Pearl Golem",
+	"page_wraith": "Page Wraith",
+	"ink_imp": "Ink Imp",
+	"tome_sentinel": "Tome Sentinel",
+	"comet_sprite": "Comet Sprite",
+	"star_wolf": "Star Wolf",
+	"meteor_golem": "Meteor Golem",
+	"boss_tide": "Tide Leviathan",
+	"boss_star": "Starfall Warden",
 }
 const AREA_GLADE := "glade"
 const AREA_CAVES := "caves"
@@ -88,7 +122,7 @@ const AREA_FROST := "frost"
 const AREA_RIDGE := "ridge"
 const AREA_CITADEL := "citadel"
 # Logic area ids in progression order (progression.gd calls ridge "peak").
-const AREA_ORDER := ["glade", "caves", "frost", "ridge", "citadel"]
+const AREA_ORDER := ["glade", "caves", "frost", "ridge", "citadel", "harbor", "library", "summit"] # v7: + Chapter 2
 const AUDIO_FILES := {
 	"swing": "res://assets/audio/swing.ogg",
 	"hit": "res://assets/audio/hit.ogg",
@@ -132,6 +166,9 @@ const AUDIO_FILES := {
 	"music_citadel": "res://assets/audio/music_citadel.ogg",
 	"music_boss": "res://assets/audio/music_boss.ogg",
 	"music_map": "res://assets/audio/music_map.ogg",
+	"music_harbor": "res://assets/audio/music_harbor.ogg",
+	"music_library": "res://assets/audio/music_library.ogg",
+	"music_summit": "res://assets/audio/music_summit.ogg",
 }
 const HERO_HEIGHT := 2.0
 const HERO_POS := Vector3(-1.2, 0.0, 0.0)
@@ -305,6 +342,24 @@ var _hold_t := 0.0
 var _landscape := false
 var _tutorial_highlight_tween: Tween
 
+# v7 systems
+var crafting_state: Dictionary = {}
+var companion_state: Dictionary = {}
+var achievements_state: Dictionary = {}
+var companion_node: Node3D
+var companion_anim: AnimationPlayer
+var lang := "en"
+var craft_panel: PanelContainer
+var ach_panel: PanelContainer
+var companion_panel: PanelContainer
+var import_panel: PanelContainer
+var _drop_note := ""
+var _battle_flawless := true
+var _crits_this_battle := 0
+var _potions_this_battle := 0
+var _story_chapter2 := false
+var _fox_hop_t := 0.0
+
 func _ready() -> void:
 	rng.randomize()
 	get_tree().quit_on_go_back = false # v5: back button handled in-game
@@ -312,7 +367,7 @@ func _ready() -> void:
 	logic = GameLogic.new()
 	_load_progress_v4()
 	a11y = Accessibility.new()
-	logic.set_critical_chance(prog.effective_crit_chance())
+	_refresh_crit()
 	_load_settings()
 	_preload_assets()
 	_build_audio()
@@ -326,6 +381,7 @@ func _ready() -> void:
 	hero_inst = hero_node.get_child(0) as Node3D
 	hero_anim = _find_anim_player(hero_node)
 	CustomizationV5.apply_customization(hero_node, custom, logic.hero_level())
+	_apply_armor_tint()
 	a11y.apply_outlines(hero_node, a11y.high_contrast)
 	_build_particles()
 	_warm_particles()
@@ -341,6 +397,8 @@ func _ready() -> void:
 	_play_ambient(logic.current_area)
 	if StoryV5.should_show_intro(story_state):
 		_show_story_intro()
+	elif StoryV5.should_show_chapter2_intro(story_state):
+		_show_chapter2_intro()
 
 
 func _preload_assets() -> void:
@@ -393,6 +451,7 @@ func _load_settings() -> void:
 		tutorial_done = bool(ux["tutorial_done"])
 		tooltips_seen = ux["tooltips_seen"]
 		visited_screens = ux["visited"]
+		lang = I18nV7.normalize_lang(String(parsed.get("lang", "en")))
 	Engine.time_scale = speed_mult
 	AudioServer.set_bus_mute(0, muted)
 
@@ -400,12 +459,29 @@ func _load_settings() -> void:
 func _save_settings() -> void:
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"muted": muted, "speed": speed_mult, "music_vol": music_vol, "sfx_vol": sfx_vol, "one_hand": one_hand, "orientation": orientation, "auto_battle": auto_battle, "confirm_quit": confirm_quit, "tutorial_done": tutorial_done, "tooltips_seen": tooltips_seen, "visited": visited_screens}))
+		f.store_string(JSON.stringify({"muted": muted, "speed": speed_mult, "music_vol": music_vol, "sfx_vol": sfx_vol, "one_hand": one_hand, "orientation": orientation, "auto_battle": auto_battle, "confirm_quit": confirm_quit, "tutorial_done": tutorial_done, "tooltips_seen": tooltips_seen, "visited": visited_screens, "lang": lang}))
 		f.close()
 
 
+func _v7_state() -> Dictionary:
+	return {"crafting": crafting_state, "companion": companion_state, "achievements": achievements_state}
+
+
 func _save_progress() -> void:
-	Progression.save_file(GameLogic.SAVE_PATH, logic.hero, prog.state_dict(), logic.inventory, logic.bosses_defeated, logic.current_area, logic.quests, logic.story_chapter, logic.selected_branch, story_state, modes_bests)
+	Progression.save_file(GameLogic.SAVE_PATH, logic.hero, prog.state_dict(), logic.inventory, logic.bosses_defeated, logic.current_area, logic.quests, logic.story_chapter, logic.selected_branch, story_state, modes_bests, _v7_state())
+
+
+## v7: crit = progression (charms/allocation) + Ember Fox passive.
+func _refresh_crit() -> void:
+	logic.set_critical_chance(prog.effective_crit_chance() + CompanionV7.crit_bonus(companion_state))
+
+
+func _tr(key: String) -> String:
+	return I18nV7.tr_key(key, lang)
+
+
+func _trf(key: String, args: Array) -> String:
+	return I18nV7.trf(key, lang, args)
 
 
 ## v4 load: Progression schema (migrates v3 saves). Falls back to a fresh
@@ -417,12 +493,18 @@ func _load_progress_v4() -> void:
 		prog = Progression.new(logic.hero)
 		story_state = StoryV5.default_state()
 		modes_bests = ModesV5.bests_default()
+		crafting_state = CraftingV7.default_state()
+		companion_state = CompanionV7.default_state()
+		achievements_state = AchievementsV7.default_state()
 		custom = CustomizationV5.customization_from_hero(logic.hero)
 		return
 	save_loaded = true
 	# v5 blocks (absent in v4 saves -> defaults; lossless v4->v5 migration).
 	story_state = StoryV5.normalize_state(data.get("story", {}))
 	modes_bests = ModesV5.extract_bests(data)
+	crafting_state = CraftingV7.normalize_state(data.get("crafting", {}))
+	companion_state = CompanionV7.normalize_state(data.get("companion", {}))
+	achievements_state = AchievementsV7.normalize_state(data.get("achievements", {}))
 	logic.hero = data.get("hero", logic.hero)
 	custom = CustomizationV5.customization_from_hero(logic.hero)
 	logic.inventory = data.get("inventory", {})
@@ -463,6 +545,18 @@ func _notification(what: int) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_handle_back()
+		return
+	# v7: keyboard shortcuts (gamepad uses focus navigation + ui_accept).
+	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
+		if battle_started and not buttons_locked and not busy and logic and not logic.battle_over():
+			var key_map := {KEY_1: "attack", KEY_2: "quick", KEY_3: "fireburst", KEY_4: "evade", KEY_5: "defend", KEY_6: "potion", KEY_P: "potion"}
+			var kc := (event as InputEventKey).keycode
+			if key_map.has(kc):
+				_on_action(String(key_map[kc]))
+			elif kc == KEY_E:
+				_use_elixir()
+			elif kc == KEY_G:
+				_use_greater_potion()
 
 
 func _handle_back() -> void:
@@ -695,6 +789,10 @@ func _quit_to_map() -> void:
 
 func _process(delta: float) -> void:
 	elapsed += delta
+	# v7: Ember Fox idle hop beside the hero.
+	if companion_node and is_instance_valid(companion_node):
+		_fox_hop_t += delta
+		companion_node.position.y = absf(sin(_fox_hop_t * 3.2)) * 0.07
 	# v6: hold-to-preview + auto-battle.
 	if _hold_key != "":
 		_hold_t += delta
@@ -1140,11 +1238,22 @@ func _build_stage_for_area(variant: String) -> void:
 				lava_lights.append(ll)
 			_v4_shards = stage.get("floating_shards", [])
 			_v4_aurora = stage.get("aurora_bands", [])
+	elif variant in ["harbor", "library", "summit"]:
+		# v7 Chapter 2 sets (AreasCh2V7 mirrors the AreasV4 dict contract).
+		var stage2: Dictionary = AreasCh2V7.build_for_area(variant, stage_root, rng)
+		if not stage2.is_empty():
+			_v4_stage_env = stage2
+			if stage2.has("root") and (stage2["root"] as Node).get_parent() == null:
+				stage_root.add_child(stage2["root"])
+			for ll in stage2.get("lava_lights", []):
+				lava_lights.append(ll)
+			_v4_shards = stage2.get("floating_shards", [])
+			_v4_aurora = stage2.get("aurora_bands", [])
 	_apply_area_environment(variant)
 	if variant == AREA_CAVES:
 		_build_stage_cavern()
-	elif variant in [AREA_FROST, AREA_RIDGE, AREA_CITADEL]:
-		pass # AreasV4 root already added above
+	elif variant in [AREA_FROST, AREA_RIDGE, AREA_CITADEL, "harbor", "library", "summit"]:
+		pass # AreasV4/AreasCh2V7 root already added above
 	else:
 		_build_stage_glade()
 		if variant == "glade_night":
@@ -1173,6 +1282,45 @@ func _apply_area_environment(variant: String) -> void:
 		rim_light.light_energy = float(_v4_stage_env.get("rim_energy", rim_light.light_energy))
 		return
 	match variant:
+		"harbor":
+			sky_mat.sky_top_color = Color(0.01, 0.05, 0.09)
+			sky_mat.sky_horizon_color = Color(0.05, 0.16, 0.2)
+			sky_mat.ground_bottom_color = Color(0.005, 0.03, 0.05)
+			sky_mat.ground_horizon_color = Color(0.04, 0.12, 0.14)
+			env.ambient_light_color = Color(0.3, 0.5, 0.55)
+			env.ambient_light_energy = 0.5
+			env.fog_light_color = Color(0.06, 0.16, 0.18)
+			env.fog_density = 0.02
+			sun_light.light_color = Color(0.8, 0.95, 1.0)
+			sun_light.light_energy = 1.1
+			rim_light.light_color = Color(0.4, 0.9, 0.95)
+			rim_light.light_energy = 3.2
+		"library":
+			sky_mat.sky_top_color = Color(0.03, 0.015, 0.005)
+			sky_mat.sky_horizon_color = Color(0.1, 0.05, 0.015)
+			sky_mat.ground_bottom_color = Color(0.02, 0.01, 0.005)
+			sky_mat.ground_horizon_color = Color(0.08, 0.04, 0.01)
+			env.ambient_light_color = Color(0.55, 0.4, 0.25)
+			env.ambient_light_energy = 0.5
+			env.fog_light_color = Color(0.09, 0.05, 0.02)
+			env.fog_density = 0.016
+			sun_light.light_color = Color(1.0, 0.8, 0.55)
+			sun_light.light_energy = 1.2
+			rim_light.light_color = Color(1.0, 0.7, 0.35)
+			rim_light.light_energy = 3.0
+		"summit":
+			sky_mat.sky_top_color = Color(0.004, 0.008, 0.04)
+			sky_mat.sky_horizon_color = Color(0.04, 0.07, 0.16)
+			sky_mat.ground_bottom_color = Color(0.005, 0.008, 0.02)
+			sky_mat.ground_horizon_color = Color(0.03, 0.05, 0.1)
+			env.ambient_light_color = Color(0.35, 0.45, 0.7)
+			env.ambient_light_energy = 0.5
+			env.fog_light_color = Color(0.04, 0.07, 0.14)
+			env.fog_density = 0.012
+			sun_light.light_color = Color(0.85, 0.9, 1.0)
+			sun_light.light_energy = 1.3
+			rim_light.light_color = Color(0.6, 0.8, 1.0)
+			rim_light.light_energy = 3.8
 		AREA_CAVES:
 			sky_mat.sky_top_color = Color(0.008, 0.006, 0.01)
 			sky_mat.sky_horizon_color = Color(0.05, 0.03, 0.02)
@@ -1871,6 +2019,46 @@ func _style_character(inst: Node3D, kind: String) -> void:
 			_style_warden(inst)
 			_apply_style(inst, {"*": {"albedo": Color(1.08, 0.95, 0.72)}}, Color(1.0, 0.82, 0.35), 0.55)
 			_add_boss_aura(inst, Color(1.0, 0.78, 0.3))
+		# ---- v7 Chapter 2 restyles ----
+		"tide_crab":
+			_apply_style(inst, {"*": {"albedo": Color(0.55, 0.95, 0.95)}}, Color(0.4, 0.95, 0.9), 0.45)
+		"harbor_wraith":
+			_style_warden(inst)
+			_apply_style(inst, {"*": {"albedo": Color(0.5, 0.85, 0.9)}}, Color(0.4, 0.9, 0.9), 0.5)
+		"pearl_golem":
+			_style_golem(inst)
+			_apply_style(inst, {"*": {"albedo": Color(1.15, 1.08, 1.05)}}, Color(1.0, 0.95, 0.85), 0.5)
+		"page_wraith":
+			_style_warden(inst)
+			_apply_style(inst, {"*": {"albedo": Color(1.15, 1.0, 0.75)}}, Color(1.0, 0.8, 0.4), 0.5)
+		"ink_imp":
+			_style_imp(inst)
+			_apply_style(inst, {"*": {"albedo": Color(0.35, 0.3, 0.5)}}, Color(0.6, 0.4, 1.0), 0.55)
+		"tome_sentinel":
+			_apply_style(inst, {"*": {"albedo": Color(1.0, 0.75, 0.5)}}, Color(1.0, 0.75, 0.35), 0.45)
+		"comet_sprite":
+			_style_imp(inst)
+			_apply_style(inst, {"*": {"albedo": Color(0.6, 0.85, 1.3)}}, Color(0.5, 0.85, 1.0), 0.6)
+		"star_wolf":
+			_apply_style(inst, {"*": {"albedo": Color(0.55, 0.6, 0.95)}}, Color(0.6, 0.8, 1.0), 0.5)
+		"meteor_golem":
+			_style_golem(inst)
+			_apply_style(inst, {"*": {"albedo": Color(0.85, 0.6, 0.5)}}, Color(1.0, 0.5, 0.15), 0.55)
+		"boss_tide":
+			_apply_style(inst, {"*": {"albedo": Color(0.5, 0.9, 1.0)}}, Color(0.4, 0.9, 0.95), 0.6)
+			_add_boss_aura(inst, Color(0.35, 0.85, 0.9))
+		"boss_star":
+			_style_warden(inst)
+			_apply_style(inst, {"*": {"albedo": Color(0.75, 0.8, 1.25)}}, Color(0.7, 0.85, 1.0), 0.6)
+			_add_boss_aura(inst, Color(0.65, 0.8, 1.0))
+		"ember_fox":
+			# Ember Fox companion: Quaternius wolf retinted ember-orange.
+			_apply_style(inst, {
+				"Main": {"set_albedo": Color(0.85, 0.42, 0.12)},
+				"Main_Light": {"set_albedo": Color(0.98, 0.85, 0.62)},
+				"Eyes_Black": {"set_albedo": Color(0.15, 0.05, 0.0), "emission": Color(1.0, 0.55, 0.15), "emission_energy": 1.6},
+				"Nose": {"set_albedo": Color(0.1, 0.06, 0.05), "roughness": 0.3},
+			}, Color(1.0, 0.6, 0.25), 0.45)
 
 
 ## Boss presence: colored aura light at chest height (enrage recolors it red).
@@ -2262,6 +2450,14 @@ func _camera_punch() -> void:
 
 # ---------------------------------------------------------------- UI
 func _style_btn(b: Button, bg: Color) -> void:
+	# v7: visible keyboard/gamepad focus ring.
+	var fsb := StyleBoxFlat.new()
+	fsb.bg_color = Color(0, 0, 0, 0)
+	fsb.border_color = Color(1.0, 0.9, 0.4)
+	fsb.set_border_width_all(5)
+	fsb.set_corner_radius_all(14)
+	fsb.draw_center = false
+	b.add_theme_stylebox_override("focus", fsb)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.set_corner_radius_all(18)
@@ -2404,10 +2600,10 @@ func _build_ui() -> void:
 	margin.add_theme_constant_override("margin_left", 28)
 	margin.add_theme_constant_override("margin_right", 28)
 	margin.add_theme_constant_override("margin_top", 24)
-	margin.add_theme_constant_override("margin_bottom", 36)
+	margin.add_theme_constant_override("margin_bottom", 24)
 	ui_layer.add_child(margin)
 	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 12)
+	root.add_theme_constant_override("separation", 8)
 	margin.add_child(root)
 	ui_root = root
 
@@ -2421,6 +2617,8 @@ func _build_ui() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(spacer)
 	gold_label = Label.new()
+	gold_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	gold_label.clip_text = false
 	gold_label.add_theme_font_size_override("font_size", 40)
 	gold_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 	gold_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
@@ -2509,6 +2707,8 @@ func _build_ui() -> void:
 	medallion.add_child(medallion_label)
 	plate.add_child(medallion)
 	enemy_name_label = Label.new()
+	enemy_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	enemy_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	enemy_name_label.add_theme_font_size_override("font_size", 52)
 	enemy_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	enemy_name_label.add_theme_constant_override("outline_size", 6)
@@ -2570,7 +2770,7 @@ func _build_ui() -> void:
 	log_label.add_theme_font_size_override("normal_font_size", 36)
 	log_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	log_label.add_theme_constant_override("outline_size", 8)
-	log_label.custom_minimum_size = Vector2(0, 190)
+	log_label.custom_minimum_size = Vector2(0, 118)
 	root.add_child(log_label)
 
 	var hstack := _hp_stack(Color(0.3, 0.85, 0.4))
@@ -2578,7 +2778,8 @@ func _build_ui() -> void:
 	hero_hp_bar = hstack[1]
 	hero_hp_ghost = hstack[2]
 	hero_hp_text = Label.new()
-	hero_hp_text.add_theme_font_size_override("font_size", 38)
+	hero_hp_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hero_hp_text.add_theme_font_size_override("font_size", 36)
 	hero_hp_text.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	hero_hp_text.add_theme_constant_override("outline_size", 10)
 	var hero_hp_panel := PanelContainer.new()
@@ -2625,6 +2826,24 @@ func _build_ui() -> void:
 		_on_action("potion"))
 	inv_strip.use_elixir_requested.connect(_use_elixir)
 	root.add_child(inv_strip)
+	# v7: greater potion / revive feather strip.
+	var gp_row := HBoxContainer.new()
+	gp_row.name = "GreaterPotionRow"
+	gp_row.add_theme_constant_override("separation", 14)
+	var gp_btn := Button.new()
+	gp_btn.name = "GreaterPotionBtn"
+	gp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gp_btn.custom_minimum_size = Vector2(0, UxV6.TOP_BTN_H)
+	_style_btn(gp_btn, Color(0.2, 0.55, 0.35))
+	gp_btn.pressed.connect(func() -> void: _use_greater_potion())
+	gp_row.add_child(gp_btn)
+	var feather_lab := Label.new()
+	feather_lab.name = "FeatherLabel"
+	feather_lab.add_theme_font_size_override("font_size", 34)
+	feather_lab.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	feather_lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	gp_row.add_child(feather_lab)
+	root.add_child(gp_row)
 
 	# v6: hold-to-preview line above the action grid.
 	preview_label = Label.new()
@@ -2634,7 +2853,7 @@ func _build_ui() -> void:
 	preview_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.6))
 	preview_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	preview_label.add_theme_constant_override("outline_size", 6)
-	preview_label.text = "Hold a button to preview its effect"
+	preview_label.text = _tr("hold_to_preview")
 	var preview_panel := PanelContainer.new()
 	var pvsb := StyleBoxFlat.new()
 	pvsb.bg_color = Color(0.03, 0.05, 0.06, 0.88)
@@ -2695,7 +2914,7 @@ func _build_ui() -> void:
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 20)
-	grid.add_theme_constant_override("v_separation", 20)
+	grid.add_theme_constant_override("v_separation", 14)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid_row.add_child(grid)
 	action_grid = grid
@@ -2742,8 +2961,19 @@ func _build_ui() -> void:
 		grid.add_child(b)
 		buttons[key] = b
 
+	# v7: gamepad/keyboard focus navigation across the action grid.
+	var focus_order := ["attack", "quick", "fireburst", "evade", "defend", "potion"]
+	for i in focus_order.size():
+		var fb := buttons[focus_order[i]] as Button
+		fb.focus_mode = Control.FOCUS_ALL
+		var col := i % 2
+		var row := i / 2
+		fb.focus_neighbor_left = fb.get_path_to(buttons[focus_order[i - 1]] as Button) if col == 1 else fb.get_path_to(fb)
+		fb.focus_neighbor_right = fb.get_path_to(buttons[focus_order[i + 1]] as Button) if col == 0 else fb.get_path_to(fb)
+		fb.focus_neighbor_top = fb.get_path_to(buttons[focus_order[i - 2]] as Button) if row > 0 else fb.get_path_to(fb)
+		fb.focus_neighbor_bottom = fb.get_path_to(buttons[focus_order[i + 2]] as Button) if row < 2 else fb.get_path_to(fb)
 	next_button = Button.new()
-	next_button.text = "Next foe"
+	next_button.text = _tr("next_foe")
 	_style_btn(next_button, Color(0.85, 0.55, 0.08))
 	next_button.visible = false
 	next_button.pressed.connect(_on_next)
@@ -2779,10 +3009,9 @@ func _show_title() -> void:
 	title_panel.anchor_right = 0.5
 	title_panel.anchor_top = 0.5
 	title_panel.anchor_bottom = 0.5
-	title_panel.offset_left = -470
-	title_panel.offset_right = 470
-	title_panel.offset_top = -800
-	title_panel.offset_bottom = 800
+	title_panel.set_meta("v7_max_w", 940.0)
+	title_panel.set_meta("v7_max_h", 1600.0)
+	_clamp_centered(title_panel, 940.0, 1600.0)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 16)
 	var t := Label.new()
@@ -2795,7 +3024,7 @@ func _show_title() -> void:
 	title_glow_tween.tween_property(t, "modulate", Color(1.25, 1.15, 0.85), 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	title_glow_tween.tween_property(t, "modulate", Color(1.0, 0.82, 0.6), 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var s := Label.new()
-	s.text = "Godot 3D prototype v6"
+	s.text = "Godot 3D prototype v7 — Chapter 2"
 	s.add_theme_font_size_override("font_size", 34)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(s)
@@ -2851,6 +3080,26 @@ func _show_title() -> void:
 				_show_settings())
 		nav2.add_child(nb2)
 	vb.add_child(nav2)
+	# v7: crafting / companion / achievements entry points.
+	var nav3 := HBoxContainer.new()
+	nav3.add_theme_constant_override("separation", 14)
+	for spec in [[_tr("crafting"), "craft"], [_tr("companion"), "companion"], [_tr("achievements"), "ach"]]:
+		var nb3 := Button.new()
+		nb3.text = String(spec[0])
+		nb3.add_theme_font_size_override("font_size", 36)
+		nb3.custom_minimum_size = Vector2(0, UxV6.NAV_BTN_H)
+		nb3.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var which3: String = spec[1]
+		nb3.pressed.connect(func() -> void:
+			_sfx("click", -5.0)
+			if which3 == "craft":
+				_show_crafting()
+			elif which3 == "companion":
+				_show_companion()
+			else:
+				_show_achievements())
+		nav3.add_child(nb3)
+	vb.add_child(nav3)
 	_refresh_title_area_label()
 	var start_btn := Button.new()
 	start_btn.text = "START BATTLE"
@@ -2904,7 +3153,13 @@ func _show_title() -> void:
 		GameLogic.reset_save()
 		logic.new_game()
 		prog = Progression.new(logic.hero)
-		logic.set_critical_chance(prog.effective_crit_chance())
+		crafting_state = CraftingV7.default_state()
+		companion_state = CompanionV7.default_state()
+		achievements_state = AchievementsV7.default_state()
+		story_state = StoryV5.default_state()
+		modes_bests = ModesV5.bests_default()
+		_spawn_companion()
+		_refresh_crit()
 		save_loaded = false
 		title_area = AREA_GLADE
 		_build_stage_for_area(AREA_GLADE)
@@ -2915,7 +3170,7 @@ func _show_title() -> void:
 		_sfx("ui_back", -4.0))
 	vb.add_child(reset_btn)
 	var ver := Label.new()
-	ver.text = "Prototype v6 — big buttons · tutorial · full UX"
+	ver.text = "Prototype v7 — Chapter 2 · crafting · Ember Fox"
 	ver.add_theme_font_size_override("font_size", 30)
 	ver.add_theme_color_override("font_color", Color(0.75, 0.78, 0.8))
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2986,6 +3241,8 @@ func _set_buttons_enabled(on: bool) -> void:
 	buttons_locked = not on
 	for k in buttons:
 		(buttons[k] as Button).disabled = not on
+	if on and buttons.has("attack"):
+		(buttons["attack"] as Button).grab_focus()
 	if on and logic:
 		_update_cooldown_ui("quick", logic.quick_cooldown(), 2, logic.can_use_quick_strike())
 		_update_cooldown_ui("fireburst", logic.fireburst_cooldown(), 3, logic.can_use_fireburst())
@@ -2993,6 +3250,35 @@ func _set_buttons_enabled(on: bool) -> void:
 		_update_cooldown_ui("potion", 0 if logic.can_use_potion() else 1, 1, logic.can_use_potion())
 
 # ---------------------------------------------------------------- battle flow
+## v7: spawn/refresh the Ember Fox companion beside the hero.
+## v7: crafted armor tints the hero cape (tier color from CraftingV7).
+func _apply_armor_tint() -> void:
+	var tier := int(crafting_state.get("armor_tier", 0))
+	if tier <= 0:
+		return
+	var tint := CraftingV7.armor_tint(tier)
+	for cloth in [hero_cape_cloth, hero_cape]:
+		if cloth and is_instance_valid(cloth):
+			var m := _mat(tint, 0.85)
+			m.emission_enabled = true
+			m.emission = tint
+			m.emission_energy_multiplier = 0.35
+			(cloth as MeshInstance3D).material_override = m
+
+
+func _spawn_companion() -> void:
+	if companion_node and is_instance_valid(companion_node):
+		companion_node.queue_free()
+		companion_node = null
+	if not bool(companion_state.get("unlocked", false)):
+		return
+	companion_node = _spawn_character("res://assets/wolf.glb", hero_home + Vector3(0.95, 0.0, 0.75), 0.7, false, "ember_fox")
+	companion_anim = _find_anim_player(companion_node)
+	if companion_anim:
+		_play_anim(companion_anim, ["idle", "Idle", "stand"])
+	a11y.apply_outlines(companion_node, a11y.high_contrast)
+
+
 func _new_battle(boss: bool = false, staged: bool = false) -> void:
 	boss_mode = boss
 	boss_enraged_visual = false
@@ -3027,6 +3313,14 @@ func _new_battle(boss: bool = false, staged: bool = false) -> void:
 		enemy_hp_holder.visible = true
 		enemy_hp_text.visible = true
 	combo = 0
+	_battle_flawless = true
+	_crits_this_battle = 0
+	_potions_this_battle = 0
+	_drop_note = ""
+	# v7: companion passives + revive feather readiness.
+	logic.companion_heal = CompanionV7.heal_per_turn(companion_state)
+	logic.revive_available = int(crafting_state.get("revive_feathers", 0)) > 0
+	_spawn_companion()
 	if combo_tracker:
 		combo_tracker.reset_all()
 	_update_combo_label()
@@ -3066,7 +3360,7 @@ func _new_battle(boss: bool = false, staged: bool = false) -> void:
 		await tw.finished
 		_burst_at(dust_particles, ENEMY_POS + Vector3(0, 0.12, 0))
 		shake_amp = 0.03 * a11y.shake_scale()
-	_show_turn("Your turn")
+	_show_turn(_tr("your_turn"))
 	_set_buttons_enabled(true)
 	_maybe_start_tutorial()
 
@@ -3077,7 +3371,7 @@ func _boss_intro(ename: String) -> void:
 	banner_label.text = "⚔ BOSS ⚔"
 	_show_turn("%s  Lv %d" % [ename, _enemy_level()])
 	# v5: boss taunt in the battle log.
-	var taunt := StoryV5.boss_taunt(StoryV5.boss_kind_id(logic.bosses_defeated), logic.bosses_defeated)
+	var taunt := StoryV5.boss_taunt(StoryV5.boss_kind_id(logic.bosses_defeated, _prog_id(logic.current_area)), logic.bosses_defeated)
 	if taunt != "":
 		logic.push_log("%s: \"%s\"" % [ename, taunt])
 	var home_cam := cam_base_pos
@@ -3139,14 +3433,22 @@ func _refresh_ui(reset_ghost: bool = false) -> void:
 	else:
 		enemy_hp_text.text = "Enemy HP  %d / %d" % [logic.enemy_hp(), logic.enemy_max_hp()]
 	_set_hp(hero_hp_bar, hero_hp_ghost, logic.hero_hp(), logic.hero_max_hp())
-	hero_hp_text.text = "%s  Lv %d   HP %d / %d   Potions %d   Elixirs %d" % [String(logic.hero.get("name", "Ash the Wanderer")), logic.hero_level(), logic.hero_hp(), logic.hero_max_hp(), logic.hero_potions(), int(logic.hero.get("elixirs", 0))]
+	hero_hp_text.text = "%s  Lv %d   HP %d / %d\nPotions %d   Elixirs %d   Greater %d   Feathers %d" % [String(logic.hero.get("name", "Ash the Wanderer")), logic.hero_level(), logic.hero_hp(), logic.hero_max_hp(), logic.hero_potions(), int(logic.hero.get("elixirs", 0)), int(crafting_state.get("greater_potions", 0)), int(crafting_state.get("revive_feathers", 0))]
 	if xp_bar:
 		var xp := prog.xp_progress(logic.hero)
 		xp_bar.value = float(xp.get("fraction", 0.0)) * 100.0
 		xp_text.text = "XP %d / %d" % [int(xp.get("xp", 0)), int(xp.get("xp_to_next", 40))]
 	if inv_strip and inv_strip.has_method("refresh_counts"):
 		inv_strip.refresh_counts(logic.hero)
-	gold_label.text = "● Gold %d    ◆ Gems %d" % [logic.hero_gold(), logic.hero_gems()]
+	var gp_btn2 := ui_root.find_child("GreaterPotionBtn", true, false) as Button
+	if gp_btn2:
+		var gp_count := int(crafting_state.get("greater_potions", 0))
+		gp_btn2.text = "%s ×%d (+90 HP)" % [_tr("greater_potion"), gp_count]
+		gp_btn2.disabled = gp_count <= 0 or logic.hero_hp() >= logic.hero_max_hp() or logic.battle_over() or buttons_locked
+	var fl := ui_root.find_child("FeatherLabel", true, false) as Label
+	if fl:
+		fl.text = "🪶 ×%d" % int(crafting_state.get("revive_feathers", 0)) if int(crafting_state.get("revive_feathers", 0)) > 0 else ""
+	gold_label.text = "● %s %d    ◆ %s %d" % [_tr("gold"), logic.hero_gold(), _tr("gems"), logic.hero_gems()]
 	var lines := logic.battle_log()
 	var tail: Array = lines.slice(maxi(0, lines.size() - 3))
 	var bb := ""
@@ -3165,16 +3467,17 @@ func _refresh_ui(reset_ghost: bool = false) -> void:
 	var pv_qk := UxV6.damage_preview("quick", logic.hero, logic.enemy, logic.critical_chance, logic.hero_chill_turns, logic.hero_shock_turns, logic.mode_crit_mult)
 	var pv_fb := UxV6.damage_preview("fireburst", logic.hero, logic.enemy, logic.critical_chance, logic.hero_chill_turns, logic.hero_shock_turns, logic.mode_crit_mult)
 	var pv_pot := UxV6.damage_preview("potion", logic.hero, logic.enemy, logic.critical_chance, logic.hero_chill_turns, logic.hero_shock_turns, logic.mode_crit_mult)
-	(buttons["attack"] as Button).text = "Attack\n%d dmg" % int(pv_atk["base"])
-	(buttons["quick"] as Button).text = "Quick Strike\n%d dmg" % int(pv_qk["base"]) + _cd_suffix(logic.quick_cooldown())
-	(buttons["fireburst"] as Button).text = "Fireburst\n%d dmg" % int(pv_fb["base"]) + _cd_suffix(logic.fireburst_cooldown())
-	(buttons["evade"] as Button).text = "Evasive Roll" + _cd_suffix(logic.evade_cooldown())
+	(buttons["attack"] as Button).text = "%s\n%d dmg" % [_tr("attack"), int(pv_atk["base"])]
+	(buttons["quick"] as Button).text = "%s\n%d dmg" % [_tr("quick_strike"), int(pv_qk["base"])] + _cd_suffix(logic.quick_cooldown())
+	(buttons["fireburst"] as Button).text = "%s\n%d dmg" % [_tr("fireburst"), int(pv_fb["base"])] + _cd_suffix(logic.fireburst_cooldown())
+	(buttons["evade"] as Button).text = _tr("evasive_roll") + _cd_suffix(logic.evade_cooldown())
+	(buttons["defend"] as Button).text = _tr("defend")
 	if int(pv_pot["base"]) > 0:
-		(buttons["potion"] as Button).text = "Potion (%d)\n+%d HP" % [logic.hero_potions(), int(pv_pot["base"])]
+		(buttons["potion"] as Button).text = "%s (%d)\n+%d HP" % [_tr("potion"), logic.hero_potions(), int(pv_pot["base"])]
 	elif logic.hero_potions() > 0:
-		(buttons["potion"] as Button).text = "Potion (%d)\nHP full" % logic.hero_potions()
+		(buttons["potion"] as Button).text = "%s (%d)\n%s" % [_tr("potion"), logic.hero_potions(), _tr("hp_full")]
 	else:
-		(buttons["potion"] as Button).text = "Potion (0)\nNone left"
+		(buttons["potion"] as Button).text = "%s (0)\n%s" % [_tr("potion"), _tr("none_left")]
 	# v6: intent telegraph + status chips.
 	if intent_label:
 		var intent := UxV6.enemy_intent(logic.enemy, logic.hero, logic.enemy_turn_count, logic.enemy_burn_turns)
@@ -3211,6 +3514,19 @@ func _refresh_ui(reset_ghost: bool = false) -> void:
 	_update_cooldown_ui("fireburst", logic.fireburst_cooldown(), 3, logic.can_use_fireburst())
 	_update_cooldown_ui("evade", logic.evade_cooldown(), 3, logic.can_use_evade())
 	_update_cooldown_ui("potion", 0 if logic.can_use_potion() else 1, 1, logic.can_use_potion())
+	# v7 bug fix: Daily modifiers disable blocked buttons outright;
+	# outside a blocking modifier the buttons always re-enable.
+	if not buttons_locked:
+		var dmod := String(daily_run.get("modifier", "")) if active_mode == "daily" else ""
+		(buttons["defend"] as Button).disabled = active_mode == "daily" and not ModesV5.modifier_allows_defend(dmod)
+	if active_mode == "daily" and not buttons_locked:
+		var mod := String(daily_run.get("modifier", ""))
+		if not ModesV5.modifier_allows_potion(mod):
+			(buttons["potion"] as Button).disabled = true
+			(buttons["potion"] as Button).text = _tr("potion") + "\n" + _tr("blocked")
+		if not ModesV5.modifier_allows_defend(mod):
+			(buttons["defend"] as Button).disabled = true
+			(buttons["defend"] as Button).text = _tr("defend") + "\n" + _tr("blocked")
 
 func _update_cooldown_ui(key: String, cd: int, cd_max: int, usable: bool) -> void:
 	var b := buttons.get(key) as Button
@@ -3235,6 +3551,12 @@ func _area_display_name(variant: String) -> String:
 			return "Ember Peak"
 		AREA_CITADEL:
 			return "Obsidian Citadel"
+		"harbor":
+			return "Sunken Harbor"
+		"library":
+			return "Ashen Library"
+		"summit":
+			return "Starfall Summit"
 		"glade_night":
 			return "Night Glade"
 	return "Ashen Glade"
@@ -3284,6 +3606,23 @@ func _fade_to(action: Callable) -> void:
 
 
 ## Elixir from the inventory strip (does not consume the turn — v4 prototype).
+## v7: Greater Potion (crafted, +90 HP). Free action like the elixir.
+func _use_greater_potion() -> void:
+	if busy or logic.battle_over():
+		return
+	var r := CraftingV7.use_greater_potion(crafting_state, logic.hero)
+	if bool(r.get("ok", false)):
+		_sfx("potion", -3.0)
+		_sfx("heal", -5.0)
+		_burst_at(heal_particles, hero_home + Vector3(0, 1.2, 0))
+		_float_text("+%d" % int(r.get("healed", 0)), hero_home + Vector3(0, 2.2, 0), Color(0.5, 1.0, 0.6))
+		logic.push_log("You drink a Greater Potion and restore %d HP." % int(r.get("healed", 0)))
+		_save_progress()
+	else:
+		_sfx("ui_back", -5.0)
+	_refresh_ui()
+
+
 func _use_elixir() -> void:
 	if busy or not battle_started or logic.battle_over():
 		return
@@ -3363,7 +3702,7 @@ func _show_shop() -> void:
 			shop_screen.notify_purchase_result(item, r, _prog_state())
 			if bool(r.get("ok", false)):
 				_sfx("coin", -4.0)
-				logic.set_critical_chance(prog.effective_crit_chance())
+				_refresh_crit()
 				_save_progress()
 				_refresh_ui()
 			else:
@@ -3418,7 +3757,7 @@ func _on_allocate(stat: String) -> void:
 	if bool(r.get("ok", false)):
 		_sfx("levelup", -5.0)
 		if stat == "crit":
-			logic.set_critical_chance(prog.effective_crit_chance())
+			_refresh_crit()
 		_save_progress()
 		_refresh_ui()
 	else:
@@ -3461,10 +3800,9 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 		result_panel.anchor_right = 0.5
 		result_panel.anchor_top = 0.5
 		result_panel.anchor_bottom = 0.5
-		result_panel.offset_left = -460
-		result_panel.offset_right = 460
-		result_panel.offset_top = -680
-		result_panel.offset_bottom = 680
+		result_panel.set_meta("v7_max_w", 920.0)
+		result_panel.set_meta("v7_max_h", 1360.0)
+		_clamp_centered(result_panel, 920.0, 1360.0)
 		var psb := StyleBoxFlat.new()
 		psb.bg_color = Color(0.05, 0.08, 0.1, 0.96)
 		psb.border_color = Color(1.0, 0.75, 0.3)
@@ -3505,6 +3843,14 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 		nl.add_theme_color_override("font_color", Color(0.6, 1.0, 0.75))
 		nl.text = String(note)
 		vb.add_child(nl)
+	if _drop_note != "":
+		var dl := Label.new()
+		dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		dl.add_theme_font_size_override("font_size", 36)
+		dl.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
+		dl.text = _drop_note
+		vb.add_child(dl)
 	if _mode_note != "":
 		var ml := Label.new()
 		ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3583,6 +3929,14 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 		mk_btn.call("The Ending", Color(0.65, 0.5, 0.1), func() -> void:
 			result_panel.visible = false
 			_show_ending())
+	if StoryV5.is_chapter2_complete(story_state) and not bool(story_state.get("chapter2_ending_seen", false)):
+		mk_btn.call("Chapter 2 Ending", Color(0.65, 0.5, 0.1), func() -> void:
+			result_panel.visible = false
+			_show_chapter2_ending())
+	mk_btn.call(_tr("crafting"), Color(0.55, 0.35, 0.12), func() -> void:
+		_show_crafting())
+	mk_btn.call(_tr("achievements"), Color(0.4, 0.3, 0.55), func() -> void:
+		_show_achievements())
 	mk_btn.call("World Map", Color(0.22, 0.38, 0.72), func() -> void:
 		result_panel.visible = false
 		_show_map())
@@ -3598,6 +3952,10 @@ func _show_result_panel(boss_result: Dictionary = {}) -> void:
 			_toast(String(note), Color(0.6, 1.0, 0.75))
 	if String(boss_result.get("unlocked", "")) != "":
 		_toast("New area unlocked: %s!" % Progression.area_name(String(boss_result["unlocked"])), Color(1.0, 0.85, 0.35))
+		if String(boss_result["unlocked"]) == "harbor" and StoryV5.should_show_chapter2_intro(story_state):
+			mk_btn.call("Chapter 2: The Shattered Crown", Color(0.65, 0.5, 0.1), func() -> void:
+				result_panel.visible = false
+				_show_chapter2_intro())
 	result_panel.visible = true
 	_show_panel_fx(result_panel)
 	a11y.apply_to_control_tree(result_panel)
@@ -3628,12 +3986,12 @@ func _on_action(key: String) -> void:
 		var boss_result: Dictionary = {}
 		if logic.victory() and boss_mode and active_mode == "":
 			boss_result = prog.on_boss_victory(_prog_id(logic.current_area))
-			logic.set_critical_chance(prog.effective_crit_chance())
+			_refresh_crit()
 		_on_battle_finished()
 		_save_progress()
 		_show_result_panel(boss_result)
 	else:
-		_show_turn("Your turn")
+		_show_turn(_tr("your_turn"))
 		_set_buttons_enabled(true)
 	busy = false
 
@@ -3641,9 +3999,13 @@ func _play_event(ev: Dictionary) -> void:
 	var kind: String = ev.get("kind", "")
 	match kind:
 		"hero_strike":
+			if bool(ev.get("critical", false)):
+				_crits_this_battle += 1
 			await _anim_strike(hero_node, enemy_node, enemy_home, ev)
 			_mode_crit_heal(ev)
 		"hero_fireburst":
+			if bool(ev.get("critical", false)):
+				_crits_this_battle += 1
 			await _anim_fireburst(ev)
 			_mode_crit_heal(ev)
 		"hero_evade":
@@ -3651,6 +4013,7 @@ func _play_event(ev: Dictionary) -> void:
 		"hero_defend":
 			await _anim_defend()
 		"hero_potion":
+			_potions_this_battle += 1
 			_sfx("potion", -3.0)
 			_sfx("heal", -5.0)
 			_play_anim(hero_anim, ["use_item", "interact", "pickup"])
@@ -3661,7 +4024,24 @@ func _play_event(ev: Dictionary) -> void:
 			_float_text("+%d" % int(ev.get("healed", 0)), hero_home + Vector3(0, 2.2, 0), Color(0.5, 1.0, 0.6))
 			await get_tree().create_timer(0.55).timeout
 		"enemy_strike":
+			if int(ev.get("damage", 0)) > 0:
+				_battle_flawless = false
 			await _anim_strike(enemy_node, hero_node, hero_home, ev)
+		"companion_heal":
+			_sfx("heal", -6.0)
+			_float_text("+%d" % int(ev.get("healed", 0)), hero_home + Vector3(0, 2.2, 0), Color(0.5, 1.0, 0.6))
+			if companion_node and is_instance_valid(companion_node):
+				_burst_at(heal_particles, companion_node.position + Vector3(0, 0.5, 0))
+			await get_tree().create_timer(0.4).timeout
+		"revived":
+			crafting_state["revive_feathers"] = maxi(0, int(crafting_state.get("revive_feathers", 0)) - 1)
+			_record_achievement({"type": "revive"})
+			_sfx("levelup", -3.0)
+			banner_label.text = "REVIVED!"
+			_float_text("Revive Feather!", hero_home + Vector3(0, 2.6, 0), Color(1.0, 0.85, 0.35), true)
+			_burst_at(confetti_particles, hero_home + Vector3(0, 2.0, 0))
+			await get_tree().create_timer(0.7).timeout
+			banner_label.text = ""
 		"enemy_miss":
 			_sfx("evade", -6.0, 1.15)
 			_float_text("MISS", hero_home + Vector3(0, 2.2, 0), Color(0.85, 0.9, 1.0))
@@ -3723,6 +4103,7 @@ func _play_event(ev: Dictionary) -> void:
 			_burst_at(confetti_particles, hero_home + Vector3(0, 2.4, 0))
 			_toast("Level up! Spend your stat point after the battle.", Color(1.0, 0.85, 0.35))
 			CustomizationV5.apply_customization(hero_node, custom, logic.hero_level())
+			_apply_armor_tint()
 			await get_tree().create_timer(0.7).timeout
 		_:
 			await get_tree().create_timer(0.25).timeout
@@ -4069,6 +4450,17 @@ func _set_silhouette(on: bool, char_color: Color, bg_color: Color) -> void:
 # v5 systems: story/quests, modes, customization, settings, polish hooks
 # ===========================================================================
 
+## v7 bug fix: keep centered panels inside narrow viewports (720 wide).
+func _clamp_centered(panel: Control, max_w: float, max_h: float) -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var w := minf(max_w, vp.x - 40.0)
+	var h := minf(max_h, vp.y - 40.0)
+	panel.offset_left = -w * 0.5
+	panel.offset_right = w * 0.5
+	panel.offset_top = -h * 0.5
+	panel.offset_bottom = h * 0.5
+
+
 func _v5_panel(title_text: String, width: float = 900.0, height: float = 1300.0, close_text: String = "Close") -> PanelContainer:
 	# v6: dim layer — tap outside the panel closes it; big Close button too.
 	var dim := ColorRect.new()
@@ -4082,10 +4474,9 @@ func _v5_panel(title_text: String, width: float = 900.0, height: float = 1300.0,
 	p.anchor_right = 0.5
 	p.anchor_top = 0.5
 	p.anchor_bottom = 0.5
-	p.offset_left = -width * 0.5
-	p.offset_right = width * 0.5
-	p.offset_top = -height * 0.5
-	p.offset_bottom = height * 0.5
+	p.set_meta("v7_max_w", width)
+	p.set_meta("v7_max_h", height)
+	_clamp_centered(p, width, height)
 	var psb := StyleBoxFlat.new()
 	psb.bg_color = Color(0.05, 0.09, 0.07, 0.97)
 	psb.border_color = Color(1.0, 0.75, 0.3)
@@ -4158,7 +4549,7 @@ func _breadcrumb_text() -> String:
 
 
 func _refresh_breadcrumbs() -> void:
-	for p in [story_panel, ending_panel, quest_panel, modes_panel]:
+	for p in [story_panel, ending_panel, quest_panel, modes_panel, craft_panel, ach_panel, companion_panel, import_panel]:
 		if p and is_instance_valid(p):
 			var crumb := p.find_child("Breadcrumb", true, false) as Label
 			if crumb:
@@ -4228,12 +4619,29 @@ func _mode_crit_heal(ev: Dictionary) -> void:
 # ---------------------------------------------------------------- story UI
 func _show_story_intro() -> void:
 	_story_ending = false
+	_story_chapter2 = false
 	_story_page = 0
 	_render_story_panel()
 
 
 func _show_ending() -> void:
 	_story_ending = true
+	_story_chapter2 = false
+	_story_page = 0
+	_render_story_panel()
+
+
+## v7: Chapter 2 intro (after the Citadel boss quest) + Chapter 2 ending.
+func _show_chapter2_intro() -> void:
+	_story_ending = false
+	_story_chapter2 = true
+	_story_page = 0
+	_render_story_panel()
+
+
+func _show_chapter2_ending() -> void:
+	_story_ending = true
+	_story_chapter2 = true
 	_story_page = 0
 	_render_story_panel()
 
@@ -4247,7 +4655,11 @@ func _skip_story() -> void:
 		ending_panel.visible = false
 		if ending_panel.has_meta("dim"):
 			(ending_panel.get_meta("dim") as Control).visible = false
-	if _story_ending:
+	if _story_chapter2 and _story_ending:
+		story_state = StoryV5.mark_chapter2_ending_seen(story_state)
+	elif _story_chapter2:
+		story_state = StoryV5.mark_chapter2_intro_seen(story_state)
+	elif _story_ending:
 		story_state = StoryV5.mark_ending_seen(story_state)
 	else:
 		story_state = StoryV5.mark_intro_seen(story_state, true)
@@ -4255,10 +4667,14 @@ func _skip_story() -> void:
 
 
 func _render_story_panel() -> void:
-	var panels: Array = StoryV5.ENDING_PANELS if _story_ending else StoryV5.INTRO_PANELS
+	var panels: Array
+	if _story_chapter2:
+		panels = StoryV5.CHAPTER2_ENDING_PANELS if _story_ending else StoryV5.CHAPTER2_INTRO_PANELS
+	else:
+		panels = StoryV5.ENDING_PANELS if _story_ending else StoryV5.INTRO_PANELS
 	var panel_ref := ending_panel if _story_ending else story_panel
 	if panel_ref == null or not is_instance_valid(panel_ref):
-		panel_ref = _v5_panel("★ THE END ★" if _story_ending else "EMBER QUEST", 900.0, 1300.0, "Skip")
+		panel_ref = _v5_panel("★ THE END ★" if _story_ending else ("CHAPTER 2" if _story_chapter2 else "EMBER QUEST"), 900.0, 1300.0, "Skip")
 		if _story_ending:
 			ending_panel = panel_ref
 		else:
@@ -4267,7 +4683,7 @@ func _render_story_panel() -> void:
 	for c in vb.get_children():
 		if c.name == "Breadcrumb":
 			continue
-		if c is Label and (c as Label).text in ["★ THE END ★", "EMBER QUEST"]:
+		if c is Label and (c as Label).text in ["★ THE END ★", "EMBER QUEST", "CHAPTER 2"]:
 			continue
 		c.queue_free()
 	var page: Dictionary = panels[clampi(_story_page, 0, panels.size() - 1)]
@@ -4322,6 +4738,155 @@ func _render_credits() -> void:
 		_sfx("ui_confirm", -5.0)
 		_skip_story()))
 	a11y.apply_to_control_tree(ending_panel)
+
+
+# ---------------------------------------------------------------- v7 panels
+func _show_crafting() -> void:
+	if craft_panel == null or not is_instance_valid(craft_panel):
+		craft_panel = _v5_panel(_tr("crafting").to_upper(), 920.0, 1650.0)
+	var vb: VBoxContainer = craft_panel.get_node("VB")
+	for c in vb.get_children():
+		if c.name == "Breadcrumb":
+			continue
+		if c is Label and (c as Label).text == _tr("crafting").to_upper():
+			continue
+		c.queue_free()
+	var mat_line := "◆ %s ×%d   ❄ %s ×%d\n⚓ %s ×%d   ★ %s ×%d" % [
+		CraftingV7.material_name("ember_shard"), CraftingV7.material_count(crafting_state, logic.hero, "ember_shard"),
+		CraftingV7.material_name("frost_crystal"), CraftingV7.material_count(crafting_state, logic.hero, "frost_crystal"),
+		CraftingV7.material_name("harbor_pearl"), CraftingV7.material_count(crafting_state, logic.hero, "harbor_pearl"),
+		CraftingV7.material_name("star_iron"), CraftingV7.material_count(crafting_state, logic.hero, "star_iron")]
+	var ml := _v5_label(mat_line, 34, Color(0.75, 0.9, 1.0))
+	ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(ml)
+	vb.add_child(_v5_label("%s: %s (+%d)   ·   %s: %s" % [_tr("sword"), String(logic.hero.get("weapon", "")), int(crafting_state.get("sword_plus", 0)), _tr("armor"), String(logic.hero.get("armor", ""))], 34))
+	for recipe_id in ["sword", "armor", "greater_potion", "revive_feather"]:
+		var rid: String = recipe_id
+		var chk := CraftingV7.can_craft(crafting_state, logic.hero, rid)
+		var label := ""
+		for line in CraftingV7.recipe_lines(crafting_state, logic.hero):
+			if String(line).to_lower().contains(rid.split("_")[0]):
+				label = String(line)
+				break
+		if label == "":
+			label = rid
+		var b := _v5_btn(label.replace(" — ", "\n"), Color(0.85, 0.45, 0.08) if bool(chk.get("ok", false)) else Color(0.3, 0.3, 0.32), func() -> void:
+			var r := CraftingV7.craft(crafting_state, logic.hero, rid)
+			if bool(r.get("ok", false)):
+				crafting_state = r.get("state", crafting_state)
+				logic.hero = r.get("hero", logic.hero)
+				_sfx("coin", -3.0)
+				_sfx("golem_slam", -8.0, 1.4)
+				_burst_at(burst_particles, hero_home + Vector3(0, 1.4, 0))
+				_float_text(String(r.get("message", "Forged!")), hero_home + Vector3(0, 2.4, 0), CraftingV7.forge_spark_color(rid), true)
+				if rid == "sword":
+					_record_achievement({"type": "forge", "sword_plus": int(crafting_state.get("sword_plus", 0))})
+				elif rid == "armor":
+					_record_achievement({"type": "armor", "tier": int(crafting_state.get("armor_tier", 0))})
+					CustomizationV5.apply_customization(hero_node, custom, logic.hero_level())
+				_save_progress()
+				_refresh_ui()
+				_show_crafting()
+			else:
+				_sfx("ui_back", -5.0)
+				_toast(String(r.get("message", chk.get("reason", ""))), Color(1.0, 0.6, 0.5)))
+		b.disabled = not bool(chk.get("ok", false))
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.clip_text = true
+		b.add_theme_font_size_override("font_size", 44)
+		vb.add_child(b)
+	vb.add_child(_v5_label("%s ×%d   ·   %s ×%d" % [_tr("greater_potion"), int(crafting_state.get("greater_potions", 0)), _tr("revive_feather"), int(crafting_state.get("revive_feathers", 0))], 34))
+	vb.add_child(_v5_btn(_tr("close"), Color(0.35, 0.2, 0.14), func() -> void: _close_v5_panel(craft_panel)))
+	_show_v5_panel(craft_panel)
+	a11y.apply_to_control_tree(craft_panel)
+
+
+func _show_achievements() -> void:
+	if ach_panel == null or not is_instance_valid(ach_panel):
+		ach_panel = _v5_panel(_tr("achievements").to_upper(), 920.0, 1650.0)
+	var vb: VBoxContainer = ach_panel.get_node("VB")
+	for c in vb.get_children():
+		if c.name == "Breadcrumb":
+			continue
+		if c is Label and (c as Label).text == _tr("achievements").to_upper():
+			continue
+		c.queue_free()
+	var head := _v5_label("%d / %d" % [AchievementsV7.unlocked_count(achievements_state), AchievementsV7.DEFS.size()], 40, Color(1.0, 0.85, 0.35))
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(head)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 1050)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var lines := VBoxContainer.new()
+	lines.add_theme_constant_override("separation", 12)
+	lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for entry in AchievementsV7.lines(achievements_state):
+		var done := bool(entry.get("done", false))
+		var l := _v5_label("%s %s — %s  (%d/%d)" % ["★" if done else "☆", String(entry.get("title", "")), String(entry.get("desc", "")), int(entry.get("current", 0)), int(entry.get("goal", 1))], 30, Color(1.0, 0.85, 0.35) if done else Color(0.85, 0.88, 0.9))
+		lines.add_child(l)
+		var bar := ProgressBar.new()
+		bar.custom_minimum_size = Vector2(0, 18)
+		bar.max_value = maxi(1, int(entry.get("goal", 1)))
+		bar.value = int(entry.get("current", 0))
+		bar.show_percentage = false
+		lines.add_child(bar)
+	scroll.add_child(lines)
+	vb.add_child(scroll)
+	vb.add_child(_v5_btn(_tr("close"), Color(0.35, 0.2, 0.14), func() -> void: _close_v5_panel(ach_panel)))
+	_show_v5_panel(ach_panel)
+	a11y.apply_to_control_tree(ach_panel)
+
+
+func _show_companion() -> void:
+	if companion_panel == null or not is_instance_valid(companion_panel):
+		companion_panel = _v5_panel(_tr("companion").to_upper(), 920.0, 1300.0)
+	var vb: VBoxContainer = companion_panel.get_node("VB")
+	for c in vb.get_children():
+		if c.name == "Breadcrumb":
+			continue
+		if c is Label and (c as Label).text == _tr("companion").to_upper():
+			continue
+		c.queue_free()
+	if not bool(companion_state.get("unlocked", false)):
+		vb.add_child(_v5_label(_tr("companion_locked"), 36))
+	else:
+		for line in CompanionV7.portrait_lines(companion_state):
+			vb.add_child(_v5_label(String(line), 36))
+		var name_edit := LineEdit.new()
+		name_edit.text = String(companion_state.get("name", "Ember"))
+		name_edit.max_length = 12
+		name_edit.add_theme_font_size_override("font_size", 40)
+		name_edit.custom_minimum_size = Vector2(0, UxV6.TOP_BTN_H)
+		vb.add_child(name_edit)
+		vb.add_child(_v5_btn(_tr("rename"), Color(0.25, 0.4, 0.6), func() -> void:
+			var r: Dictionary = CompanionV7.rename(companion_state, name_edit.text)
+			if bool(r.get("ok", false)):
+				companion_state = r.get("state", companion_state)
+				_save_progress()
+				_sfx("ui_confirm", -5.0)
+				_show_companion()
+			else:
+				_sfx("ui_back", -5.0)))
+		for pid in ["crit", "heal"]:
+			var pp: String = pid
+			var pdef: Dictionary = CompanionV7.PASSIVES.get(pp, {})
+			var active := String(companion_state.get("passive", "crit")) == pp
+			var pb := _v5_btn("%s %s\n%s" % ["●" if active else "○", String(pdef.get("name", pp)), String(pdef.get("desc", ""))], Color(0.85, 0.45, 0.08) if active else Color(0.3, 0.32, 0.38), func() -> void:
+				var r2: Dictionary = CompanionV7.set_passive(companion_state, pp)
+				if bool(r2.get("ok", false)):
+					companion_state = r2.get("state", companion_state)
+					_refresh_crit()
+					_save_progress()
+					_sfx("ui_confirm", -5.0)
+					_show_companion())
+			pb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			pb.clip_text = true
+			pb.add_theme_font_size_override("font_size", 44)
+			vb.add_child(pb)
+	vb.add_child(_v5_btn(_tr("close"), Color(0.35, 0.2, 0.14), func() -> void: _close_v5_panel(companion_panel)))
+	_show_v5_panel(companion_panel)
+	a11y.apply_to_control_tree(companion_panel)
 
 
 # ---------------------------------------------------------------- quest log
@@ -4461,6 +5026,10 @@ func _apply_setting(key: String, value: Variant) -> void:
 				auto_button.text = "Auto: ON" if auto_battle else "Auto: OFF"
 		"confirm_quit":
 			confirm_quit = bool(value)
+		"language":
+			lang = I18nV7.normalize_lang(String(value))
+			_refresh_ui()
+			_refresh_top_bar()
 		"replay_tutorial":
 			tutorial_done = false
 			_save_settings()
@@ -4484,8 +5053,110 @@ func _show_settings() -> void:
 		a11y.apply_to_control_tree(settings_panel)
 	else:
 		settings_panel.refresh(_settings_state())
+	_attach_v7_settings(settings_panel)
 	settings_panel.visible = true
 	_show_panel_fx(settings_panel)
+
+
+## v7: language picker + save export/import, appended to the settings panel.
+func _attach_v7_settings(panel: Control) -> void:
+	if panel.has_meta("v7_attached"):
+		return
+	panel.set_meta("v7_attached", true)
+	var vb := panel.find_child("SettingsVB", true, false) as VBoxContainer
+	if vb == null:
+		for c in panel.find_children("*", "VBoxContainer", true, false):
+			vb = c as VBoxContainer
+			break
+	if vb == null:
+		return
+	var lang_btn := Button.new()
+	lang_btn.name = "LangButton"
+	lang_btn.custom_minimum_size = Vector2(0, UxV6.NAV_BTN_H)
+	lang_btn.add_theme_font_size_override("font_size", 38)
+	_style_btn(lang_btn, Color(0.25, 0.4, 0.6))
+	lang_btn.text = "%s: %s" % [_tr("language"), String(I18nV7.LANGS.get(lang, "English"))]
+	lang_btn.pressed.connect(func() -> void:
+		lang = "es" if lang == "en" else "en"
+		lang_btn.text = "%s: %s" % [_tr("language"), String(I18nV7.LANGS.get(lang, "English"))]
+		_save_settings()
+		_refresh_ui()
+		_refresh_top_bar()
+		_sfx("click", -5.0)
+		_toast(_tr("story_en_note")))
+	vb.add_child(lang_btn)
+	var export_btn := Button.new()
+	export_btn.name = "ExportSaveButton"
+	export_btn.custom_minimum_size = Vector2(0, UxV6.NAV_BTN_H)
+	export_btn.add_theme_font_size_override("font_size", 38)
+	_style_btn(export_btn, Color(0.2, 0.5, 0.32))
+	export_btn.text = _tr("export_save")
+	export_btn.pressed.connect(func() -> void: _export_save())
+	vb.add_child(export_btn)
+	var import_btn := Button.new()
+	import_btn.name = "ImportSaveButton"
+	import_btn.custom_minimum_size = Vector2(0, UxV6.NAV_BTN_H)
+	import_btn.add_theme_font_size_override("font_size", 38)
+	_style_btn(import_btn, Color(0.55, 0.35, 0.12))
+	import_btn.text = _tr("import_save")
+	import_btn.pressed.connect(func() -> void: _import_save())
+	vb.add_child(import_btn)
+
+
+func _current_save_dict() -> Dictionary:
+	return Progression.serialize(logic.hero, prog.state_dict(), logic.inventory, logic.bosses_defeated, logic.current_area, logic.quests, logic.story_chapter, logic.selected_branch, story_state, modes_bests, _v7_state())
+
+
+func _export_save() -> void:
+	var save := _current_save_dict()
+	var r := SaveTransferV7.write_export(save)
+	DisplayServer.clipboard_set(SaveTransferV7.clipboard_text(save))
+	if bool(r.get("ok", false)):
+		_sfx("coin", -4.0)
+		_toast("%s\n%s" % [_tr("save_exported"), SaveTransferV7.summary(save)], Color(0.6, 1.0, 0.75))
+	else:
+		_sfx("ui_back", -5.0)
+		_toast(String(r.get("error", "Export failed.")), Color(1.0, 0.5, 0.4))
+
+
+func _import_save() -> void:
+	var text := DisplayServer.clipboard_get()
+	var r := SaveTransferV7.import_string(text)
+	if not bool(r.get("ok", false)):
+		r = SaveTransferV7.read_import_file()
+	if not bool(r.get("ok", false)):
+		_sfx("ui_back", -5.0)
+		_toast(String(r.get("error", "No save found to import.")), Color(1.0, 0.5, 0.4))
+		return
+	var incoming: Dictionary = r.get("save", {})
+	if import_panel == null or not is_instance_valid(import_panel):
+		import_panel = _v5_panel(_tr("import_save").to_upper(), 880.0, 900.0)
+	var vb: VBoxContainer = import_panel.get_node("VB")
+	for c in vb.get_children():
+		if c.name == "Breadcrumb":
+			continue
+		if c is Label and (c as Label).text == _tr("import_save").to_upper():
+			continue
+		c.queue_free()
+	vb.add_child(_v5_label(_tr("import_confirm"), 36))
+	vb.add_child(_v5_label(SaveTransferV7.summary(incoming), 40, Color(1.0, 0.85, 0.35)))
+	vb.add_child(_v5_btn(_tr("import_save"), Color(0.85, 0.45, 0.08), func() -> void:
+		var f := FileAccess.open(GameLogic.SAVE_PATH, FileAccess.WRITE)
+		if f:
+			f.store_string(JSON.stringify(Progression.deserialize(incoming)))
+			f.close()
+		_close_v5_panel(import_panel)
+		_load_progress_v4()
+		_refresh_crit()
+		_build_stage_for_area(logic.current_area)
+		_spawn_companion()
+		_refresh_ui()
+		_refresh_top_bar()
+		_sfx("levelup", -4.0)
+		_toast(_tr("save_imported"), Color(0.6, 1.0, 0.75))))
+	vb.add_child(_v5_btn(_tr("close"), Color(0.35, 0.2, 0.14), func() -> void: _close_v5_panel(import_panel)))
+	_show_v5_panel(import_panel)
+	a11y.apply_to_control_tree(import_panel)
 
 
 # ---------------------------------------------------------------- modes UI
@@ -4686,6 +5357,15 @@ func _exit_mode() -> void:
 	_refresh_mode_hud()
 
 
+## v7: record an achievement event; toast anything newly unlocked.
+func _record_achievement(event: Dictionary) -> void:
+	var res: Dictionary = AchievementsV7.record(achievements_state, event)
+	achievements_state = res.get("state", achievements_state)
+	for aid in res.get("newly_unlocked", []):
+		_toast(AchievementsV7.toast_text(String(aid)), Color(1.0, 0.85, 0.35))
+		_sfx("levelup", -5.0)
+
+
 func _on_battle_finished() -> void:
 	# v5: story quests + mode bookkeeping at battle end.
 	story_state = StoryV5.note_battle(story_state)
@@ -4695,12 +5375,27 @@ func _on_battle_finished() -> void:
 		_on_mode_battle_finished()
 		return
 	if logic.victory():
+		# v7: material drop + achievements.
+		var drop := CraftingV7.roll_drop(logic.current_area, boss_mode, rng)
+		if int(drop.get("amount", 0)) > 0:
+			CraftingV7.grant_drop(crafting_state, logic.hero, drop)
+			_drop_note = "Found: %s ×%d" % [CraftingV7.material_name(String(drop.get("material", ""))), int(drop.get("amount", 0))]
+			if int(drop.get("secondary_amount", 0)) > 0:
+				_drop_note += "  ·  %s ×%d" % [CraftingV7.material_name(String(drop.get("secondary_material", ""))), int(drop.get("secondary_amount", 0))]
+		_record_achievement({"type": "victory", "is_boss": boss_mode, "flawless": _battle_flawless, "gold": maxi(0, logic.hero_gold() - _pre_gold)})
+		for _i in _crits_this_battle:
+			_record_achievement({"type": "crit"})
+		for _i in _potions_this_battle:
+			_record_achievement({"type": "potion"})
+		_record_achievement({"type": "level", "level": logic.hero_level()})
+		_record_achievement({"type": "areas", "count": prog.state_dict().get("unlocked_areas", []).size()})
 		var res := StoryV5.on_victory(story_state, _last_enemy_id, _prog_id(logic.current_area), StoryV5.BOSS_SHARD_DROP if boss_mode else StoryV5.SHARDS_PER_VICTORY, boss_mode)
 		story_state = res["state"]
 		for qid in res.get("completed", []):
 			var claim := StoryV5.claim_reward(story_state, String(qid))
 			story_state = claim["state"]
 			if bool(claim.get("ok", false)):
+				_record_achievement({"type": "quest_claim"})
 				logic.hero = StoryV5.apply_reward_to_hero(logic.hero, claim.get("reward", {}))
 				var q := StoryV5.quest_by_id(String(qid))
 				_quest_notes.append("Quest complete: %s! Reward claimed." % String(q.get("title", qid)))
@@ -4708,6 +5403,16 @@ func _on_battle_finished() -> void:
 		for qid in res.get("progressed", []):
 			var q2 := StoryV5.quest_by_id(String(qid))
 			_quest_notes.append("Quest: %s — %d/%d" % [String(q2.get("title", qid)), StoryV5.quest_progress_of(story_state, String(qid)), int(q2.get("count", 1))])
+		# v7: Ember Fox joins after the harbor boss quest.
+		if CompanionV7.should_unlock(story_state) and not bool(companion_state.get("unlocked", false)):
+			var un := CompanionV7.unlock(companion_state)
+			companion_state = un.get("state", companion_state)
+			_quest_notes.append("The Ember Fox joins your party! Choose its gift in the Companion panel.")
+			_record_achievement({"type": "companion_unlock"})
+			_refresh_crit()
+			_spawn_companion()
+		if StoryV5.is_chapter2_complete(story_state):
+			_record_achievement({"type": "chapter2_clear"})
 
 
 func _on_mode_battle_finished() -> void:
@@ -4718,6 +5423,8 @@ func _on_mode_battle_finished() -> void:
 			if won:
 				ModesV5.apply_between_waves(logic.hero, int(endless_run.get("last_cleared_wave", 1))) # mutates hero in place
 				_mode_note = "Wave %d cleared! Score %d" % [int(endless_run.get("last_cleared_wave", 1)), int(endless_run.get("score", 0))]
+			if won:
+				_record_achievement({"type": "endless_wave", "wave": int(endless_run.get("last_cleared_wave", 0))})
 			else:
 				var rep := ModesV5.update_bests_report(modes_bests, {"mode": "endless", "wave": int(endless_run.get("waves_survived", 0)), "score": int(endless_run.get("score", 0))})
 				modes_bests = rep["bests"]
@@ -4725,6 +5432,8 @@ func _on_mode_battle_finished() -> void:
 		"daily":
 			daily_run = ModesV5.daily_advance(daily_run, won)
 			if bool(daily_run.get("finished", false)):
+				if bool(daily_run.get("completed", false)):
+					_record_achievement({"type": "daily_complete", "date": String(daily_run.get("date", "")), "perfect": int(daily_run.get("defeats", 0)) == 0})
 				var rep2 := ModesV5.update_bests_report(modes_bests, {"mode": "daily", "date": String(daily_run.get("date", "")), "completed": bool(daily_run.get("completed", false)), "enemies_defeated": int(daily_run.get("enemies_defeated", 0)), "modifier": String(daily_run.get("modifier", ""))})
 				modes_bests = rep2["bests"]
 				_mode_note = String(rep2.get("message", ""))
@@ -4736,6 +5445,8 @@ func _on_mode_battle_finished() -> void:
 				ModesV5.apply_boss_rush_heal(logic.hero) # mutates hero in place
 				_mode_note = "Boss down! 50% HP restored."
 			if bool(rush_run.get("finished", false)):
+				if bool(rush_run.get("completed", false)):
+					_record_achievement({"type": "boss_rush_clear"})
 				var rep3 := ModesV5.update_bests_report(modes_bests, {"mode": "boss_rush", "completed": bool(rush_run.get("completed", false)), "time_ms": int(rush_run.get("final_time_ms", 0))})
 				modes_bests = rep3["bests"]
 				_mode_note = String(rep3.get("message", ""))
@@ -4747,6 +5458,8 @@ func _on_mode_battle_finished() -> void:
 func _show_panel_fx(panel: Control) -> void:
 	if panel == null:
 		return
+	if panel.has_meta("v7_max_w"):
+		_clamp_centered(panel, float(panel.get_meta("v7_max_w")), float(panel.get_meta("v7_max_h")))
 	BattleFx.fade_transition(panel, true, 0.18)
 	if a11y and a11y.reduce_flash:
 		return
@@ -4757,7 +5470,7 @@ func _show_panel_fx(panel: Control) -> void:
 
 
 func _apply_a11y_to_panels() -> void:
-	for p in [settings_panel, title_panel, result_panel, quest_panel, modes_panel, story_panel, ending_panel, custom_panel, levelup_panel, map_screen, shop_screen, hero_screen, pause_menu, tutorial_bar]:
+	for p in [settings_panel, title_panel, result_panel, quest_panel, modes_panel, story_panel, ending_panel, custom_panel, levelup_panel, map_screen, shop_screen, hero_screen, pause_menu, tutorial_bar, craft_panel, ach_panel, companion_panel, import_panel]:
 		if p and is_instance_valid(p):
 			a11y.apply_to_control_tree(p as Control)
 
@@ -4827,10 +5540,9 @@ func _show_tooltip(screen: String) -> void:
 		tooltip_panel.anchor_right = 0.5
 		tooltip_panel.anchor_top = 0.5
 		tooltip_panel.anchor_bottom = 0.5
-		tooltip_panel.offset_left = -420
-		tooltip_panel.offset_right = 420
-		tooltip_panel.offset_top = -320
-		tooltip_panel.offset_bottom = 320
+		tooltip_panel.set_meta("v7_max_w", 840.0)
+		tooltip_panel.set_meta("v7_max_h", 640.0)
+		_clamp_centered(tooltip_panel, 840.0, 640.0)
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0.05, 0.1, 0.14, 0.98)
 		sb.border_color = Color(1.0, 0.85, 0.3)
@@ -5074,10 +5786,9 @@ func _show_quit_confirm() -> void:
 		quit_confirm.anchor_right = 0.5
 		quit_confirm.anchor_top = 0.5
 		quit_confirm.anchor_bottom = 0.5
-		quit_confirm.offset_left = -420
-		quit_confirm.offset_right = 420
-		quit_confirm.offset_top = -340
-		quit_confirm.offset_bottom = 340
+		quit_confirm.set_meta("v7_max_w", 840.0)
+		quit_confirm.set_meta("v7_max_h", 680.0)
+		_clamp_centered(quit_confirm, 840.0, 680.0)
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0.05, 0.09, 0.07, 0.98)
 		sb.border_color = Color(1.0, 0.75, 0.3)

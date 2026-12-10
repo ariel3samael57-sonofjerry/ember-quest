@@ -1,0 +1,9 @@
+PERF_V7 load_to_battle_ms=14582
+PERF_V7 phase A (glade, v6 content) started
+PERF_V7 phase B (harbor + companion, v7 content) started
+PERF_V7 actions=7
+PERF_V7 phase A glade-v6 frames=45 avg_ms=462.05 p95_ms=510.52 worst_ms=562.51 fps=2.2 draw_calls_avg=270 draw_calls_max=275 primitives_avg=114858 primitives_max=126781
+PERF_V7 phase B harbor-v7 frames=43 avg_ms=473.83 p95_ms=518.87 worst_ms=598.47 fps=2.1 draw_calls_avg=291 draw_calls_max=299 primitives_avg=133607 primitives_max=144954
+PERF_V7 frame_time_delta_pct=+2.55 (target <= +5.00)
+PERF_V7 texture_mem_max_bytes=54497392
+PERF_V7 sizes assets_total=20300476 textures=386178 glb=15939012 audio=3941406

@@ -150,7 +150,7 @@ func _test_enemy_scaling() -> void:
 	# v4: ridge/citadel rotate their own rosters (supersedes Kotlin cycle parity).
 	check_eq(GL.next_enemy(1, "ridge")["id"], "ember_wolf", "ridge L1 = v4 ridge roster cycle 0")
 	var citadel_warden := GL.make_enemy("obsidian_warden", 4, "citadel") # scale = 4 + 7 = 11
-	check_eq(citadel_warden["name"], "Obsidian Obsidian Warden", "citadel warden double-prefix quirk")
+	check_eq(citadel_warden["name"], "Obsidian Warden", "citadel warden clean name (v7 naming fix)")
 	check_eq(citadel_warden["hp"], 136, "citadel warden hp = 48 + 11*8")
 	# start_battle roster at hero level 1 in the Glade (scale 1 for every family)
 	var logic := fresh()

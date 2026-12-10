@@ -521,3 +521,127 @@ extended settings split) + 85 new `test_v6_ux.gd` (contrast ratios,
 preview/intent math, tutorial FSM + live flow, scene-tree button-size
 audit >=120px with zero violations, one-hand camera/grid, settings
 controls present, large-text button growth, back routing).
+
+## v7 (2026-12-10) — Chapter 2 + crafting + companion + achievements
+
+Adam: "One more improvement round" + "All of it". versionCode 7.
+
+### Chapter 2 — "The Shattered Crown"
+
+Unlocks when the Obsidian Citadel boss falls (boss-gate chain extended:
+citadel -> harbor -> library -> summit). Save schema v6 (v5 saves migrate
+with empty v7 blocks; modules normalize to defaults).
+
+- **Sunken Harbor** (teal drowned docks, mist + rain-ish spray, water ring,
+  sunken bell tower): Tide Crab (spider mesh, teal barnacle shell), Harbor
+  Wraith (warden_mage, deep-teal robe + sea-glass orb), Pearl Golem (golem,
+  pale nacre + pearl core). Boss: Tide Leviathan (drake_whelp scaled 3.8m,
+  TIDEBREAK).
+- **Ashen Library** (amber candlelit stacks, floating books, dust motes):
+  Page Wraith (warden_mage, parchment/sepia + amber orb), Ink Imp (imp,
+  near-black + violet ink glow), Tome Sentinel (sentinel, leather + gold
+  trim). Boss: Starfall Warden (warden_mage scaled 3.6m, STARFALL) — boss
+  kinds rotate tide/star by bosses-defeated parity in Chapter 2.
+- **Starfall Summit** (blue night peak, aurora bands, falling star shards):
+  Comet Sprite (imp, icy blue-white), Star Wolf (wolf, deep blue + star
+  speckles), Meteor Golem (golem, dark rock + glowing cracks).
+- All 9 families reuse existing CC0 Quaternius meshes with palette/material
+  restyles in `battle.gd` `_style_character` (documented in
+  `game_logic.gd` FAMILY_MODELS). No new model files.
+- 9 quests (hunt/shards/boss per area; harbor boss quest introduces the
+  Ember Fox), 3 intro panels + 3 ending panels + updated credits, map
+  chapter divider labels ("CHAPTER 1 — THE EMBER HEART" / "CHAPTER 2 —
+  THE SHATTERED CROWN"), 3 new charms (Tidepearl, Sageleaf, Starfall Crown).
+- Music: `music_harbor.ogg` (battle theme -2 semitones + echo),
+  `music_library.ogg` (title theme -4 st), `music_summit.ogg` (battle
+  theme +4 st) — ffmpeg pitch derivatives of the existing CC0 stems, same
+  license as the source tracks.
+
+### Crafting + equipment (`crafting_v7.gd`)
+
+Materials drop from victories: Ember Shards (existing hero["shards"]),
+Frost Crystals (Frost Hollow), Harbor Pearls (Harbor), Star Iron (Summit);
+bosses add a 30% secondary (Citadel -> Star Iron, Summit -> Ember Shard).
+Forge screen (title nav + result panel): sword +1..+5 (+4 ATK/tier,
+30/60/110/180/280g + materials), armor tiers 1..4 (+2 DEF/tier,
+50/100/170/260g; cape tinted per tier via `armor_tint`), Greater Potion
+(heal 90, free action button under the inventory strip), Revive Feather
+(first lethal blow revives at ceil(50% max HP)). Forge feedback: spark
+burst + floating text in the recipe's spark color + coin/slam sfx.
+
+### Ember Fox companion (`companion_v7.gd`)
+
+Unlocks on the Sunken Harbor boss quest. Quaternius CC0 wolf mesh retinted
+ember-orange (0.85, 0.42, 0.12) at 0.62m, spawned beside the hero with an
+idle hop. Passive choice at unlock, changeable in the Companion panel:
+Ember Fang (+5% crit) or Warm Embers (heals 3 HP after each enemy strike,
+never resurrects — only the Revive Feather does). Name editable (12 chars).
+
+### Achievements (`achievements_v7.gd`)
+
+20 achievements (first victory/boss, 100 victories, flawless boss, endless
+wave 20, daily 7-day streak, forge +5, armor tier 4, Chapter 2 clear,
+revive, crit/potion counters, ...). Achievements screen with progress
+bars; gold toast on unlock; counters stored in the save.
+
+### Bug sweep (v7 fixes, all regression-tested)
+
+- Double-name enemies fixed: area prefix skipped when the family name
+  already starts with it ("Frost Acolyte", not "Frost Frost Acolyte";
+  "Obsidian Warden", "Ember Wolf"). Old quirk-expecting tests updated.
+- Hero HP line: two-line wrap-safe format (name/Lv/HP, then
+  Potions/Elixirs/Greater/Feathers) + autowrap; enemy name autowrap.
+- Top-bar gold/gems label right-aligned with clip off (no more Gems
+  clipping at narrow widths).
+- Daily modifiers now disable blocked buttons outright with a "Blocked"
+  sub-label (Potion/Defend), and re-enable cleanly outside the modifier.
+- Dual-width layout audit (720x1600 + 1080x2400, `test_v7_integration.gd`):
+  found and fixed the bottom action row overflowing the viewport by 78px
+  (v7 strip row + two-line HP text) — reclaimed via log height, root
+  separation, grid v-separation and bottom margin. Panels clamp to
+  viewport-40px on both axes. Screenshot review additionally caught
+  crafting/companion panel content overflowing the panel's right edge
+  (long button text) — fixed with two-line labels, autowrap and smaller
+  button fonts, now guarded by panel-children-inside-panel assertions.
+  All screens verified inside the viewport at both widths.
+
+### Save export/import (`save_transfer_v7.gd`)
+
+Settings -> Export Save writes `user://emberquest_save_export.json` and
+copies the JSON to the clipboard; Import reads clipboard (file fallback),
+validates (schema, version <= 6, hero/progression blocks), shows a summary
+confirm panel, then replaces the save and reloads. No cloud, no accounts.
+
+### Gamepad + keyboard
+
+Focus neighbors wired across the action grid (wrapping), gold focus ring on
+every styled button, grab-focus on battle enable; ui_accept/ui_cancel work
+through Godot's built-in focus system. Keyboard: 1-6 battle actions,
+P potion, E elixir, G greater potion.
+
+### Localization (`i18n_v7.gd`)
+
+UI strings externalized to a strings table (en source). Spanish (es) full
+UI translation — machine translation, pending human review (marked in
+code). Language picker in Settings; story text stays English with an
+in-game note. Battle buttons, top bar, panels and save-transfer strings
+are localized; area/quest/story text remains EN.
+
+### Tests
+
+6,311 assertions green: v6 baseline 2,202 (expectations updated where v7
+intentionally supersedes: 8 areas, save v6, 24 quests, 11 music tracks,
+clean enemy names) + 3,760 module tests (chapter2 805, crafting 1,709,
+companion/achievements 569, i18n/save 677) + 207 integration tests
+(gating, naming sweep, revive/companion logic, save v6 roundtrip + v5
+migration, daily-disable, dual-width layout audit at 720x1600 AND
+1080x2400, panels, settings controls).
+
+### Perf A/B (software GL, `perf_bench_v7.gd`)
+
+Glade battle (v6 content): 462.05 ms avg, 270 draw calls, 114,858
+primitives. Sunken Harbor + Ember Fox (v7 content): 473.83 ms avg, 291
+draw calls, 133,607 primitives. Frame-time delta **+2.55%** (target
+<= +5%). Texture memory max 54.5 MB. Assets: 20.3 MB total (GLB 15.9 MB,
+audio 3.9 MB incl. 3 new music tracks, textures 0.39 MB). Load-to-battle
+14.6 s on the shared VM (software GL; not phone-representative).
