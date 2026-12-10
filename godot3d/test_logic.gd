@@ -46,6 +46,7 @@ func _init() -> void:
 	_test_rng_determinism()
 	_test_misc_rules()
 	_test_scene_contract()
+	_test_save_roundtrip()
 	print("TEST_LOGIC: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -132,10 +133,22 @@ func _test_enemy_scaling() -> void:
 	check_eq(l4["hp"], 80, "L4 hp = 48 + 4*8")
 	check_eq(l4["defense"], 3, "L4 def = 1 + 4/2")
 	check_eq(GL.next_enemy(5, "glade")["name"], "Moss Slime", "L5 cycles back to slime")
-	# Area scaling + name prefix (BattleEngine.kt:182-184)
-	var caves := GL.next_enemy(1, "caves") # scale = 1 + 2 = 3
-	check_eq(caves["name"], "Whispering Moss Slime", "caves prefix = first word of area name")
-	check_eq(caves["hp"], 52, "caves L1 hp = 28 + 3*8")
+	# Area scaling + name prefix (BattleEngine.kt:182-184).
+	# v3: caves rotate the cavern roster (imp/goblin/golem/warden).
+	var caves := GL.next_enemy(1, "caves") # scale = 1 + 2 = 3, roster[0] = ember_imp
+	check_eq(caves["name"], "Whispering Ember Imp", "caves prefix = first word of area name")
+	check_eq(caves["hp"], 56, "caves L1 imp hp = 32 + 3*8")
+	check_eq(caves["id"], "ember_imp", "caves L1 id")
+	check_eq(GL.next_enemy(2, "caves")["id"], "cave_goblin", "caves L2 = goblin")
+	var golem := GL.next_enemy(3, "caves") # scale = 3 + 2 = 5
+	check_eq(golem["id"], "stone_golem", "caves L3 = golem")
+	check_eq(golem["hp"], 96, "caves L3 golem hp = 56 + 5*8")
+	check_eq(golem["attack"], 16, "caves L3 golem atk = 6 + 5*2")
+	check_eq(golem["defense"], 3, "caves L3 golem def = 1 + 5/2 (int div)")
+	check_eq(GL.next_enemy(4, "caves")["id"], "obsidian_warden", "caves L4 = warden")
+	check_eq(GL.next_enemy(5, "caves")["id"], "ember_imp", "caves L5 cycles to imp")
+	# Ridge/citadel keep the Kotlin cycle (parity outside caves).
+	check_eq(GL.next_enemy(1, "ridge")["id"], "moss_slime", "ridge L1 keeps Kotlin cycle")
 	var citadel_warden := GL.make_enemy("obsidian_warden", 4, "citadel") # scale = 4 + 7 = 11
 	check_eq(citadel_warden["name"], "Obsidian Obsidian Warden", "citadel warden double-prefix quirk")
 	check_eq(citadel_warden["hp"], 136, "citadel warden hp = 48 + 11*8")
@@ -594,7 +607,7 @@ func _test_story_and_travel() -> void:
 	logic.hero["total_victories"] = 3
 	logic.travel("caves")
 	check_eq(logic.current_area, "caves", "travelled to caves")
-	check_eq(logic.enemy["name"], "Whispering Moss Slime", "caves foe on arrival")
+	check_eq(logic.enemy["name"], "Whispering Ember Imp", "caves foe on arrival (v3 cavern roster)")
 
 
 func _test_rng_determinism() -> void:
@@ -705,3 +718,47 @@ func _test_scene_contract() -> void:
 	events = logic.act("attack")
 	check_eq(find_event(events, "defeat")["kind"], "hero_died", "scene: hero_died kind")
 	check(logic.battle_over() and not logic.victory(), "scene: defeat accessors")
+
+func _test_save_roundtrip() -> void:
+	var path := "user://test_save_roundtrip.json"
+	GL.reset_save(path)
+	check(not GL.has_save(path), "save: no save initially")
+	var logic := fresh()
+	check(not logic.load_game(path), "save: load missing file returns false")
+	check_eq(logic.hero["level"], 1, "save: failed load leaves state untouched")
+	# Progress the hero, then save.
+	logic.hero["level"] = 4
+	logic.hero["xp"] = 17
+	logic.hero["gold"] = 231
+	logic.hero["gems"] = 14
+	logic.hero["potions"] = 3
+	logic.hero["hp"] = 88
+	logic.hero["total_victories"] = 9
+	logic.bosses_defeated = 1
+	logic.stage_area_battle("caves")
+	check_eq(logic.current_area, "caves", "save: stage_area_battle sets area")
+	check_eq(logic.current_enemy_id(), "obsidian_warden", "save: L4 caves stages warden")
+	check(logic.save_game(path), "save: save_game succeeds")
+	check(GL.has_save(path), "save: has_save after save")
+	# Fresh instance loads it back.
+	var loaded := fresh()
+	check(loaded.load_game(path), "save: load_game succeeds")
+	check_eq(loaded.hero["level"], 4, "save: level round-trips")
+	check_eq(loaded.hero["xp"], 17, "save: xp round-trips")
+	check_eq(loaded.hero["gold"], 231, "save: gold round-trips")
+	check_eq(loaded.hero["gems"], 14, "save: gems round-trip")
+	check_eq(loaded.hero["potions"], 3, "save: potions round-trip")
+	check_eq(loaded.hero["hp"], 88, "save: hp round-trips")
+	check_eq(loaded.hero["total_victories"], 9, "save: victories round-trip")
+	check_eq(loaded.bosses_defeated, 1, "save: bosses round-trip")
+	check_eq(loaded.current_area, "caves", "save: area round-trips")
+	check(loaded.hero["level"] is int, "save: JSON float coerced back to int")
+	# Loaded state stages a fresh full-HP foe and can battle.
+	check_eq(loaded.enemy["hp"], loaded.enemy["max_hp"], "save: staged foe at full hp")
+	loaded.start_battle()
+	loaded.set_roll_queue([0.99, 0.99])
+	var events := loaded.act("attack")
+	check(find_event(events, "player_strike").get("damage", 0) > 0, "save: battle works after load")
+	# Reset removes the save.
+	GL.reset_save(path)
+	check(not GL.has_save(path), "save: reset_save removes file")

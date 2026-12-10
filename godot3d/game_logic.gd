@@ -68,7 +68,15 @@ const ENEMY_FAMILIES := [
 	{"id": "cave_goblin", "cycle": 1, "name": "Cave Goblin", "drop": "Goblin Ear", "base_hp": 34, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.10},
 	{"id": "ember_wolf", "cycle": 2, "name": "Ember Wolf", "drop": "Ember Fur", "base_hp": 39, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.14},
 	{"id": "obsidian_warden", "cycle": 3, "name": "Obsidian Warden", "drop": "Obsidian Shard", "base_hp": 48, "bonus_drop": "Warden Plate", "bonus_drop_chance": 0.16},
+	# v3 cavern teaser families (cycle -1 = outside the Kotlin level cycle;
+	# only reachable through the caves roster below). Same scaling formulas.
+	{"id": "ember_imp", "cycle": -1, "name": "Ember Imp", "drop": "Imp Ember", "base_hp": 32, "bonus_drop": "Ancient Rune", "bonus_drop_chance": 0.12},
+	{"id": "stone_golem", "cycle": -1, "name": "Stone Golem", "drop": "Stone Heart", "base_hp": 56, "bonus_drop": "Warden Plate", "bonus_drop_chance": 0.14},
 ]
+
+# v3: the Whispering Caves rotate a cavern roster (imp/goblin/golem/warden)
+# instead of the Glade cycle. Glade/ridge/citadel keep Kotlin parity.
+const CAVERN_ROSTER := ["ember_imp", "cave_goblin", "stone_golem", "obsidian_warden"]
 
 # ---------------------------------------------------------------------------
 # State (mirrors GameState — GameModels.kt:33-45)
@@ -203,8 +211,11 @@ static func make_enemy(enemy_id: String, level: int, area_id: String) -> Diction
 
 
 ## BattleEngine.nextEnemy (BattleEngine.kt:173-193): family cycles by hero level.
+## v3 deviation (documented): the caves rotate CAVERN_ROSTER by the same cycle.
 static func next_enemy(level: int, area_id: String = "glade") -> Dictionary:
 	var cycle: int = (level - 1) % 4
+	if area_id == "caves":
+		return make_enemy(String(CAVERN_ROSTER[cycle]), level, area_id)
 	return make_enemy(String(family_by_cycle(cycle)["id"]), level, area_id)
 
 
@@ -392,6 +403,90 @@ func start_next_battle() -> Array:
 ## Alias matching the battle scene's call (battle.gd _on_next).
 func start_next() -> Array:
 	return start_next_battle()
+
+
+## v3 scene helper: enter an area and stage its next foe (not yet begun;
+## start_battle("") begins it). Used by the title area select.
+func stage_area_battle(area_id: String) -> void:
+	current_area = String(area_by_id(area_id)["id"])
+	enemy = next_enemy(int(hero["level"]), current_area)
+	_reset_battle_fields()
+	_log_lines = ["You enter the %s. A %s blocks the path." % [String(area_by_id(current_area)["name"]), String(enemy["name"])]]
+
+
+## Current enemy family id ("moss_slime", "ember_imp", ...); scene asset key.
+func current_enemy_id() -> String:
+	return String(enemy.get("id", "moss_slime"))
+
+
+# ---------------------------------------------------------------------------
+# v3 persistence — JSON save at user://emberquest_save.json.
+# Stores hero progression (level/xp/gold/gems/potions/equipment...), area,
+# bosses/story progress, inventory and quests. Battle-transient state
+# (cooldowns, burn, enemy HP) is NOT saved; loading stages a fresh foe.
+# ---------------------------------------------------------------------------
+const SAVE_PATH := "user://emberquest_save.json"
+const SAVE_VERSION := 1
+
+
+func save_game(path: String = SAVE_PATH) -> bool:
+	var data := {
+		"version": SAVE_VERSION,
+		"hero": hero.duplicate(true),
+		"inventory": inventory.duplicate(true),
+		"quests": quests.duplicate(true),
+		"current_area": current_area,
+		"bosses_defeated": bosses_defeated,
+		"story_chapter": story_chapter,
+	}
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(data))
+	f.close()
+	return true
+
+
+static func has_save(path: String = SAVE_PATH) -> bool:
+	return FileAccess.file_exists(path)
+
+
+static func reset_save(path: String = SAVE_PATH) -> void:
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+
+
+## Load a save into this instance. Returns false (state untouched) when the
+## file is missing or unparseable. Hero fields merge over make_hero()
+## defaults so older saves survive new fields; JSON floats coerce to int
+## wherever the default is an int.
+func load_game(path: String = SAVE_PATH) -> bool:
+	if not FileAccess.file_exists(path):
+		return false
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return false
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return false
+	var data: Dictionary = parsed
+	var defaults := make_hero()
+	var loaded_hero: Dictionary = data.get("hero", {})
+	for key in defaults:
+		if loaded_hero.has(key):
+			var v: Variant = loaded_hero[key]
+			defaults[key] = int(v) if defaults[key] is int else v
+	hero = defaults
+	inventory = data.get("inventory", default_inventory())
+	quests = data.get("quests", default_quests())
+	current_area = String(area_by_id(String(data.get("current_area", "glade")))["id"])
+	bosses_defeated = int(data.get("bosses_defeated", 0))
+	story_chapter = int(data.get("story_chapter", 0))
+	enemy = next_enemy(int(hero["level"]), current_area)
+	_reset_battle_fields()
+	_log_lines = ["Welcome back, Ash. A %s blocks the path." % String(enemy["name"])]
+	return true
 
 
 ## BattleEngine.challengeBoss (BattleEngine.kt:206-226).

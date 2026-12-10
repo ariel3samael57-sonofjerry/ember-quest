@@ -7,17 +7,77 @@ extends Node3D
 ## Logic: GameLogic (game_logic.gd, ported from Kotlin BattleEngine).
 
 const ASSET_HERO := "res://assets/hero.glb"
+# v3: assets keyed by enemy family id (logic.current_enemy_id()), with
+# fallbacks resolved in _enemy_asset() when optional models are absent.
 const ENEMY_ASSETS := {
-	"Moss Slime": "res://assets/slime.glb",
-	"Cave Goblin": "res://assets/goblin.glb",
-	"Ember Wolf": "res://assets/wolf.glb",
-	"Obsidian Warden": "res://assets/warden_mage.glb",
+	"moss_slime": "res://assets/slime.glb",
+	"cave_goblin": "res://assets/goblin_true.glb",
+	"ember_wolf": "res://assets/wolf.glb",
+	"obsidian_warden": "res://assets/warden_mage.glb",
+	"ember_imp": "res://assets/imp.glb",
+	"stone_golem": "res://assets/golem.glb",
+}
+const ENEMY_ASSET_FALLBACKS := {
+	"cave_goblin": "res://assets/goblin.glb",
+	"ember_imp": "res://assets/skeleton.glb",
+	"stone_golem": "res://assets/warden_mage.glb",
 }
 const ENEMY_HEIGHTS := {
-	"Moss Slime": 1.02,
-	"Cave Goblin": 1.38,
-	"Ember Wolf": 1.2,
-	"Obsidian Warden": 2.45,
+	"moss_slime": 1.02,
+	"cave_goblin": 1.38,
+	"ember_wolf": 1.2,
+	"obsidian_warden": 2.45,
+	"ember_imp": 1.15,
+	"stone_golem": 2.6,
+}
+const ENEMY_NAMES := {
+	"moss_slime": "Moss Slime",
+	"cave_goblin": "Cave Goblin",
+	"ember_wolf": "Ember Wolf",
+	"obsidian_warden": "Obsidian Warden",
+	"ember_imp": "Ember Imp",
+	"stone_golem": "Stone Golem",
+}
+const AREA_GLADE := "glade"
+const AREA_CAVES := "caves"
+const AUDIO_FILES := {
+	"swing": "res://assets/audio/swing.ogg",
+	"hit": "res://assets/audio/hit.ogg",
+	"crit": "res://assets/audio/crit.ogg",
+	"quick": "res://assets/audio/quick.ogg",
+	"fireburst_charge": "res://assets/audio/fireburst_charge.ogg",
+	"fireburst": "res://assets/audio/fireburst.ogg",
+	"explosion": "res://assets/audio/explosion.ogg",
+	"heal": "res://assets/audio/heal.ogg",
+	"potion": "res://assets/audio/potion.ogg",
+	"click": "res://assets/audio/click.ogg",
+	"ui_confirm": "res://assets/audio/ui_confirm.ogg",
+	"ui_back": "res://assets/audio/ui_back.ogg",
+	"victory": "res://assets/audio/victory.ogg",
+	"defeat": "res://assets/audio/defeat.ogg",
+	"enemy_death": "res://assets/audio/enemy_death.ogg",
+	"levelup": "res://assets/audio/levelup.ogg",
+	"defend": "res://assets/audio/defend.ogg",
+	"evade": "res://assets/audio/evade.ogg",
+	"hero_hurt": "res://assets/audio/hero_hurt.ogg",
+	"coin": "res://assets/audio/coin.ogg",
+	"slime_splat": "res://assets/audio/slime_splat.ogg",
+	"goblin_stab": "res://assets/audio/goblin_stab.ogg",
+	"wolf_bite": "res://assets/audio/wolf_bite.ogg",
+	"warden_zap": "res://assets/audio/warden_zap.ogg",
+	"imp_cackle": "res://assets/audio/imp_cackle.ogg",
+	"golem_slam": "res://assets/audio/golem_slam.ogg",
+	"slime_death": "res://assets/audio/slime_death.ogg",
+	"goblin_death": "res://assets/audio/goblin_death.ogg",
+	"wolf_death": "res://assets/audio/wolf_death.ogg",
+	"warden_death": "res://assets/audio/warden_death.ogg",
+	"imp_death": "res://assets/audio/imp_death.ogg",
+	"golem_death": "res://assets/audio/golem_death.ogg",
+	"ambient_forest": "res://assets/audio/ambient_forest.ogg",
+	"ambient_cavern": "res://assets/audio/ambient_cavern.ogg",
+	"music_battle": "res://assets/audio/music_battle.ogg",
+	"music_cavern": "res://assets/audio/music_cavern.ogg",
+	"music_title": "res://assets/audio/music_title.ogg",
 }
 const HERO_HEIGHT := 2.0
 const HERO_POS := Vector3(-1.2, 0.0, 0.0)
@@ -59,7 +119,37 @@ var sun_light: DirectionalLight3D
 var rim_light: SpotLight3D
 var lineup_nodes: Array[Node3D] = []
 var warden_rune: MeshInstance3D
+var warden_orb: MeshInstance3D
+var warden_core: MeshInstance3D
+var hero_plume: MeshInstance3D
 var elapsed := 0.0
+# v3 state
+var stage_root: Node3D
+var stage_area := AREA_GLADE
+var scene_cache: Dictionary = {}
+var sfx_players: Array[AudioStreamPlayer] = []
+var music_player: AudioStreamPlayer
+var ambient_player: AudioStreamPlayer
+var audio_streams: Dictionary = {}
+var muted := false
+var speed_mult := 1.0
+var combo := 0
+var combo_label: Label
+var hit_flash: ColorRect
+var enemy_hp_holder: Control
+var pause_panel: PanelContainer
+var battle_started := false
+var save_loaded := false
+var lava_lights: Array[OmniLight3D] = []
+var title_area := AREA_GLADE
+var reset_armed := false
+var _area_button: Button
+var _speed_button: Button
+var _sound_button: Button
+var _title_area_label: Label
+var _title_save_label: Label
+var enemy_plate: HBoxContainer
+var hero_cape_cloth: MeshInstance3D
 
 # UI refs
 var ui_layer: CanvasLayer
@@ -85,15 +175,279 @@ var ghost_tweens: Array[Tween] = []
 func _ready() -> void:
 	rng.randomize()
 	logic = GameLogic.new()
+	save_loaded = logic.load_game()
+	_load_settings()
+	_preload_assets()
+	_build_audio()
 	_build_environment()
-	_build_stage()
+	stage_root = Node3D.new()
+	add_child(stage_root)
+	_build_stage_for_area(logic.current_area)
 	hero_node = _spawn_character(ASSET_HERO, HERO_POS, HERO_HEIGHT, true, "hero")
 	hero_inst = hero_node.get_child(0) as Node3D
 	hero_anim = _find_anim_player(hero_node)
 	_build_particles()
+	_warm_particles()
 	_build_ui()
 	_start_idle(hero_node, hero_anim, true)
 	_show_title()
+	_play_music("music_title", -10.0)
+	_play_ambient(logic.current_area)
+
+
+func _preload_assets() -> void:
+	scene_cache[ASSET_HERO] = load(ASSET_HERO)
+	for id in ENEMY_ASSETS:
+		var p := _enemy_asset(id)
+		if p != "" and not scene_cache.has(p):
+			scene_cache[p] = load(p)
+
+
+func _enemy_asset(enemy_id: String) -> String:
+	var p: String = ENEMY_ASSETS.get(enemy_id, "")
+	if p != "" and ResourceLoader.exists(p):
+		return p
+	var fb: String = ENEMY_ASSET_FALLBACKS.get(enemy_id, "")
+	if fb != "" and ResourceLoader.exists(fb):
+		return fb
+	return "res://assets/slime.glb"
+
+
+func _warm_particles() -> void:
+	for p in [hit_particles, heal_particles, burst_particles, dust_particles, confetti_particles]:
+		if p:
+			p.position = Vector3(0, -60, 0)
+			p.restart()
+			p.emitting = true
+
+
+# ---------------------------------------------------------------- settings
+const SETTINGS_PATH := "user://emberquest_settings.json"
+
+func _load_settings() -> void:
+	if not FileAccess.file_exists(SETTINGS_PATH):
+		return
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if parsed is Dictionary:
+		muted = bool(parsed.get("muted", false))
+		speed_mult = clampf(float(parsed.get("speed", 1.0)), 1.0, 2.0)
+		music_vol = clampf(float(parsed.get("music_vol", 0.8)), 0.0, 1.0)
+		sfx_vol = clampf(float(parsed.get("sfx_vol", 0.9)), 0.0, 1.0)
+	Engine.time_scale = speed_mult
+	AudioServer.set_bus_mute(0, muted)
+
+
+func _save_settings() -> void:
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify({"muted": muted, "speed": speed_mult, "music_vol": music_vol, "sfx_vol": sfx_vol}))
+		f.close()
+
+
+func _save_progress() -> void:
+	logic.save_game()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		if battle_started and logic and not logic.battle_over() and not get_tree().paused:
+			get_tree().paused = true
+			_show_pause()
+
+# ---------------------------------------------------------------- audio (v3)
+var sfx3d_players: Array[AudioStreamPlayer3D] = []
+var music_player_b: AudioStreamPlayer
+var music_active_b := false
+var music_base_db := -13.0
+var music_vol := 0.8
+var sfx_vol := 0.9
+
+func _build_audio() -> void:
+	# Buses: Music + SFX under Master (sliders on title).
+	for bus_name in ["Music", "SFX"]:
+		if AudioServer.get_bus_index(bus_name) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus_name)
+	_apply_bus_volumes()
+	for name in AUDIO_FILES:
+		var p: String = AUDIO_FILES[name]
+		if ResourceLoader.exists(p):
+			audio_streams[name] = load(p)
+		elif ResourceLoader.exists(p.replace(".ogg", ".wav")):
+			audio_streams[name] = load(p.replace(".ogg", ".wav"))
+	for i in 10:
+		var pl := AudioStreamPlayer.new()
+		pl.bus = "SFX"
+		add_child(pl)
+		sfx_players.append(pl)
+	for i in 8:
+		var p3 := AudioStreamPlayer3D.new()
+		p3.bus = "SFX"
+		p3.unit_size = 6.0
+		p3.max_distance = 40.0
+		p3.panning_strength = 1.0
+		add_child(p3)
+		sfx3d_players.append(p3)
+	music_player = AudioStreamPlayer.new()
+	music_player.bus = "Music"
+	add_child(music_player)
+	music_player_b = AudioStreamPlayer.new()
+	music_player_b.bus = "Music"
+	add_child(music_player_b)
+	ambient_player = AudioStreamPlayer.new()
+	ambient_player.bus = "Music"
+	add_child(ambient_player)
+	for key in ["music_battle", "music_title", "music_cavern", "ambient_forest", "ambient_cavern"]:
+		var s: Variant = audio_streams.get(key)
+		if s is AudioStreamWAV:
+			(s as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+		elif s is AudioStream:
+			# OggVorbis loop API varies by version; set whichever exists.
+			var props: Array[String] = []
+			for pr in s.get_property_list():
+				props.append(String(pr["name"]))
+			if props.has("loop_mode"):
+				s.set("loop_mode", 1)
+			elif props.has("loop"):
+				s.set("loop", true)
+
+
+func _apply_bus_volumes() -> void:
+	var mi := AudioServer.get_bus_index("Music")
+	if mi >= 0:
+		AudioServer.set_bus_volume_db(mi, linear_to_db(maxf(music_vol, 0.001)))
+	var si := AudioServer.get_bus_index("SFX")
+	if si >= 0:
+		AudioServer.set_bus_volume_db(si, linear_to_db(maxf(sfx_vol, 0.001)))
+
+
+func _sfx(sfx_name: String, vol_db: float = -4.0, pitch: float = 1.0) -> void:
+	var stream: Variant = audio_streams.get(sfx_name)
+	if stream == null:
+		return
+	for pl in sfx_players:
+		if not pl.playing:
+			pl.stream = stream
+			pl.volume_db = vol_db
+			pl.pitch_scale = pitch * rng.randf_range(0.95, 1.05)
+			pl.play()
+			return
+
+
+## Positional SFX: hero-side sounds pan left, enemy-side right (camera listener).
+func _sfx_at(sfx_name: String, pos: Vector3, vol_db: float = -4.0, pitch: float = 1.0) -> void:
+	var stream: Variant = audio_streams.get(sfx_name)
+	if stream == null:
+		_sfx(sfx_name, vol_db, pitch)
+		return
+	for p3 in sfx3d_players:
+		if not p3.playing:
+			p3.global_position = pos
+			p3.stream = stream
+			p3.volume_db = vol_db
+			p3.pitch_scale = pitch * rng.randf_range(0.95, 1.05)
+			p3.play()
+			return
+	_sfx(sfx_name, vol_db, pitch)
+
+
+func _play_music(track: String, vol_db: float = -13.0) -> void:
+	var stream: Variant = audio_streams.get(track)
+	if stream == null:
+		if track == "music_cavern":
+			stream = audio_streams.get("music_battle")
+		elif track == "music_title":
+			stream = audio_streams.get("music_battle")
+		if stream == null:
+			return
+	var cur := music_player_b if music_active_b else music_player
+	if cur.stream == stream and cur.playing:
+		return
+	music_base_db = vol_db
+	var nxt := music_player if music_active_b else music_player_b
+	nxt.stream = stream
+	nxt.volume_db = -40.0
+	nxt.play()
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(nxt, "volume_db", vol_db, 1.0)
+	if cur.playing:
+		tw.tween_property(cur, "volume_db", -40.0, 1.0)
+		tw.chain().tween_callback(cur.stop)
+	music_active_b = not music_active_b
+
+
+func _duck_music_for_jingle() -> void:
+	var cur := music_player_b if music_active_b else music_player
+	if not cur.playing:
+		return
+	var tw := create_tween()
+	tw.tween_property(cur, "volume_db", music_base_db - 12.0, 0.15)
+	tw.tween_interval(1.6)
+	tw.tween_property(cur, "volume_db", music_base_db, 0.6)
+
+
+func _play_ambient(area: String) -> void:
+	var key := "ambient_cavern" if area == AREA_CAVES else "ambient_forest"
+	var stream: Variant = audio_streams.get(key)
+	if stream == null:
+		return
+	if ambient_player.stream == stream and ambient_player.playing:
+		return
+	ambient_player.stream = stream
+	ambient_player.volume_db = -16.0
+	ambient_player.play()
+
+
+func _set_muted(on: bool) -> void:
+	muted = on
+	AudioServer.set_bus_mute(0, muted)
+	_save_settings()
+
+
+func _show_pause() -> void:
+	if pause_panel and is_instance_valid(pause_panel):
+		pause_panel.visible = true
+		return
+	pause_panel = PanelContainer.new()
+	pause_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	pause_panel.anchor_left = 0.5
+	pause_panel.anchor_right = 0.5
+	pause_panel.anchor_top = 0.42
+	pause_panel.anchor_bottom = 0.42
+	pause_panel.offset_left = -300
+	pause_panel.offset_right = 300
+	pause_panel.offset_top = -110
+	pause_panel.offset_bottom = 110
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(0.05, 0.08, 0.07, 0.95)
+	psb.set_corner_radius_all(20)
+	psb.shadow_size = 10
+	psb.shadow_color = Color(0, 0, 0, 0.55)
+	pause_panel.add_theme_stylebox_override("panel", psb)
+	var vb := VBoxContainer.new()
+	var t := Label.new()
+	t.text = "PAUSED"
+	t.add_theme_font_size_override("font_size", 56)
+	t.add_theme_color_override("font_color", Color(1.0, 0.8, 0.25))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(t)
+	var s := Label.new()
+	s.text = "Tap to resume"
+	s.add_theme_font_size_override("font_size", 28)
+	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(s)
+	pause_panel.add_child(vb)
+	pause_panel.gui_input.connect(func(ev: InputEvent) -> void:
+		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
+			get_tree().paused = false
+			pause_panel.visible = false
+			_sfx("click"))
+	ui_layer.add_child(pause_panel)
+
 
 func _process(delta: float) -> void:
 	elapsed += delta
@@ -117,6 +471,22 @@ func _process(delta: float) -> void:
 		hero_cape.rotation.x = sin(elapsed * 1.4 - 0.6) * 0.07
 	if hero_sword and is_instance_valid(hero_sword):
 		hero_sword.rotation.z = sin(elapsed * 1.15) * 0.045
+	if hero_plume and is_instance_valid(hero_plume):
+		hero_plume.rotation.z = sin(elapsed * 1.9 - 0.4) * 0.12
+	if hero_cape_cloth and is_instance_valid(hero_cape_cloth):
+		hero_cape_cloth.rotation.x = deg_to_rad(14.0) + sin(elapsed * 1.4 - 0.9) * 0.09
+	# Warden orb/core pulse.
+	if warden_orb and is_instance_valid(warden_orb):
+		var ps := 1.0 + sin(elapsed * 3.1) * 0.16
+		warden_orb.scale = Vector3.ONE * ps
+	if warden_core and is_instance_valid(warden_core):
+		var cs := 1.0 + sin(elapsed * 2.3 + 1.0) * 0.12
+		warden_core.scale = Vector3.ONE * cs
+	# Cavern lava light flicker.
+	for i in lava_lights.size():
+		var ll := lava_lights[i]
+		if is_instance_valid(ll):
+			ll.light_energy = 1.15 + sin(elapsed * 5.3 + float(i) * 2.1) * 0.22 + sin(elapsed * 11.7 + float(i)) * 0.08
 	# Blob shadows tighten/shrink as characters rise.
 	_update_blob(hero_node, hero_blob)
 	_update_blob(enemy_node, enemy_blob)
@@ -216,7 +586,7 @@ func _place_prop(fname: String, pos: Vector3, target_h: float, dark: float = 1.0
 	var inst: Node3D = scene.instantiate()
 	inst.position = pos
 	inst.rotation.y = rng.randf_range(0.0, TAU)
-	add_child(inst)
+	stage_root.add_child(inst)
 	var h := _node_height(inst)
 	if h > 0.01:
 		inst.scale = Vector3.ONE * (target_h / h)
@@ -239,7 +609,7 @@ func _tint_all(root: Node, mult: Color) -> void:
 		for c in cur.get_children():
 			stack.append(c)
 
-func _build_stage() -> void:
+func _build_stage_glade() -> void:
 	var ground := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 8.5
@@ -249,7 +619,7 @@ func _build_stage() -> void:
 	ground.mesh = cyl
 	ground.material_override = _mat(Color(0.045, 0.105, 0.06))
 	ground.position = Vector3(0.0, -0.25, 0.0)
-	add_child(ground)
+	stage_root.add_child(ground)
 
 	var disc := MeshInstance3D.new()
 	var disc_mesh := CylinderMesh.new()
@@ -260,7 +630,7 @@ func _build_stage() -> void:
 	disc.mesh = disc_mesh
 	disc.material_override = _mat(Color(0.07, 0.155, 0.085))
 	disc.position = Vector3(0.0, 0.03, 0.0)
-	add_child(disc)
+	stage_root.add_child(disc)
 
 	# Ground texture variation: flattened patches in varied dark greens.
 	var patch_colors := [Color(0.06, 0.13, 0.07), Color(0.09, 0.16, 0.08), Color(0.05, 0.11, 0.06), Color(0.1, 0.15, 0.07)]
@@ -277,7 +647,7 @@ func _build_stage() -> void:
 		var ang := rng.randf_range(0.0, TAU)
 		var rad := rng.randf_range(1.2, 6.8)
 		p.position = Vector3(cos(ang) * rad, 0.012, sin(ang) * rad * 0.7 - 0.6)
-		add_child(p)
+		stage_root.add_child(p)
 
 	# Far silhouette tree line (dark, value-separated backdrop).
 	var far_trees := ["tree_tall_dark.glb", "tree_default_dark.glb", "tree_tall_dark.glb", "tree_oak_dark.glb", "tree_tall_dark.glb", "tree_default_dark.glb", "tree_tall_dark.glb", "tree_oak_dark.glb", "tree_tall_dark.glb", "tree_default_dark.glb", "tree_tall_dark.glb"]
@@ -332,7 +702,7 @@ func _build_stage() -> void:
 		shaft.material_override = _unshaded(Color(1.0, 0.9, 0.6, 0.045))
 		shaft.position = Vector3(-2.6 + float(i) * 2.6, 3.4, -3.4)
 		shaft.rotation.z = deg_to_rad(14.0)
-		add_child(shaft)
+		stage_root.add_child(shaft)
 
 	# Worn dirt patch center stage.
 	var dirt := MeshInstance3D.new()
@@ -345,7 +715,7 @@ func _build_stage() -> void:
 	dirt.material_override = _mat(Color(0.16, 0.12, 0.07))
 	dirt.position = Vector3(0.0, 0.055, 0.1)
 	dirt.scale = Vector3(1.25, 1.0, 0.8)
-	add_child(dirt)
+	stage_root.add_child(dirt)
 	# Pebbles.
 	for i in 7:
 		var ang := rng.randf_range(0.0, TAU)
@@ -361,7 +731,7 @@ func _build_stage() -> void:
 		hill.material_override = _mat(Color(0.03, 0.07, 0.045))
 		hill.position = Vector3(-7.0 + float(i) * 7.0, -2.6, -15.0)
 		hill.scale = Vector3(1.3, 0.55, 1.0)
-		add_child(hill)
+		stage_root.add_child(hill)
 	# Moon.
 	var moon := MeshInstance3D.new()
 	var mm := SphereMesh.new()
@@ -370,7 +740,7 @@ func _build_stage() -> void:
 	moon.mesh = mm
 	moon.material_override = _unshaded(Color(0.92, 0.95, 0.88))
 	moon.position = Vector3(5.5, 7.5, -16.0)
-	add_child(moon)
+	stage_root.add_child(moon)
 	# Stars (static particle field).
 	var stars := GPUParticles3D.new()
 	stars.amount = 90
@@ -392,7 +762,7 @@ func _build_stage() -> void:
 	sq.material = sqm
 	stars.draw_pass_1 = sq
 	stars.position = Vector3(0.0, 7.0, -15.5)
-	add_child(stars)
+	stage_root.add_child(stars)
 	# Ground mist layers.
 	for i in 2:
 		var mist := MeshInstance3D.new()
@@ -401,7 +771,7 @@ func _build_stage() -> void:
 		mist.mesh = pm2
 		mist.material_override = _unshaded(Color(0.75, 0.85, 0.78, 0.05 + float(i) * 0.02))
 		mist.position = Vector3(0.0, 0.22 + float(i) * 0.3, -1.5)
-		add_child(mist)
+		stage_root.add_child(mist)
 	# Falling leaves.
 	var leaves := GPUParticles3D.new()
 	leaves.amount = 22
@@ -426,7 +796,7 @@ func _build_stage() -> void:
 	lq.material = lqm
 	leaves.draw_pass_1 = lq
 	leaves.position = Vector3(0.0, 4.6, -0.8)
-	add_child(leaves)
+	stage_root.add_child(leaves)
 	# Stage pool of light.
 	var pool := SpotLight3D.new()
 	pool.light_color = Color(1.0, 0.9, 0.72)
@@ -434,7 +804,7 @@ func _build_stage() -> void:
 	pool.spot_range = 14.0
 	pool.spot_angle = 34.0
 	pool.position = Vector3(0.0, 7.5, 1.2)
-	add_child(pool)
+	stage_root.add_child(pool)
 	pool.look_at(Vector3(0.0, 0.0, 0.0), Vector3.UP)
 
 	# Fireflies with varied motion.
@@ -463,7 +833,292 @@ func _build_stage() -> void:
 	quad.material = qm
 	motes.draw_pass_1 = quad
 	motes.position = Vector3(0.0, 1.4, -0.5)
-	add_child(motes)
+	stage_root.add_child(motes)
+
+# ---------------------------------------------------------------- areas (v3)
+## Stage variants: "glade", "glade_night" (palette swap), "caves" (Ember Cavern).
+func _logic_area_for_variant(variant: String) -> String:
+	return AREA_CAVES if variant == AREA_CAVES else AREA_GLADE
+
+
+func _build_stage_for_area(variant: String) -> void:
+	stage_area = variant
+	lava_lights.clear()
+	if stage_root:
+		for c in stage_root.get_children():
+			c.queue_free()
+	_apply_area_environment(variant)
+	if variant == AREA_CAVES:
+		_build_stage_cavern()
+	else:
+		_build_stage_glade()
+		if variant == "glade_night":
+			_apply_night_overlay()
+	_play_ambient(_logic_area_for_variant(variant))
+
+
+func _apply_area_environment(variant: String) -> void:
+	if world_env == null:
+		return
+	var env := world_env.environment
+	var sky_mat := env.sky.sky_material as ProceduralSkyMaterial
+	match variant:
+		AREA_CAVES:
+			sky_mat.sky_top_color = Color(0.008, 0.006, 0.01)
+			sky_mat.sky_horizon_color = Color(0.05, 0.03, 0.02)
+			sky_mat.ground_bottom_color = Color(0.005, 0.004, 0.005)
+			sky_mat.ground_horizon_color = Color(0.04, 0.025, 0.02)
+			env.ambient_light_color = Color(0.32, 0.24, 0.2)
+			env.ambient_light_energy = 0.38
+			env.fog_light_color = Color(0.05, 0.03, 0.02)
+			env.fog_density = 0.028
+			sun_light.light_color = Color(1.0, 0.82, 0.62)
+			sun_light.light_energy = 0.5
+			rim_light.light_color = Color(1.0, 0.52, 0.22)
+			rim_light.light_energy = 2.1
+		"glade_night":
+			sky_mat.sky_top_color = Color(0.004, 0.008, 0.03)
+			sky_mat.sky_horizon_color = Color(0.03, 0.05, 0.11)
+			sky_mat.ground_bottom_color = Color(0.004, 0.006, 0.015)
+			sky_mat.ground_horizon_color = Color(0.025, 0.04, 0.09)
+			env.ambient_light_color = Color(0.24, 0.32, 0.5)
+			env.ambient_light_energy = 0.42
+			env.fog_light_color = Color(0.03, 0.05, 0.1)
+			env.fog_density = 0.02
+			sun_light.light_color = Color(0.68, 0.78, 1.0)
+			sun_light.light_energy = 0.95
+			rim_light.light_color = Color(0.55, 0.8, 1.0)
+			rim_light.light_energy = 4.4
+		_:
+			sky_mat.sky_top_color = Color(0.015, 0.03, 0.025)
+			sky_mat.sky_horizon_color = Color(0.07, 0.13, 0.09)
+			sky_mat.ground_bottom_color = Color(0.01, 0.02, 0.015)
+			sky_mat.ground_horizon_color = Color(0.06, 0.11, 0.07)
+			env.ambient_light_color = Color(0.32, 0.42, 0.38)
+			env.ambient_light_energy = 0.5
+			env.fog_light_color = Color(0.05, 0.1, 0.07)
+			env.fog_density = 0.014
+			sun_light.light_color = Color(1.0, 0.88, 0.7)
+			sun_light.light_energy = 1.55
+			rim_light.light_color = Color(0.5, 0.78, 1.0)
+			rim_light.light_energy = 3.4
+
+
+func _apply_night_overlay() -> void:
+	# Extra fireflies + a cool moon shaft for the night palette swap.
+	var motes := GPUParticles3D.new()
+	motes.amount = 70
+	motes.lifetime = 7.0
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 40.0
+	pm.initial_velocity_min = 0.05
+	pm.initial_velocity_max = 0.25
+	pm.gravity = Vector3.ZERO
+	pm.orbit_velocity_min = 0.06
+	pm.orbit_velocity_max = 0.25
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(5.0, 1.8, 3.2)
+	pm.scale_min = 0.6
+	pm.scale_max = 1.3
+	motes.process_material = pm
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.045, 0.045)
+	var qm := StandardMaterial3D.new()
+	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	qm.albedo_color = Color(0.75, 0.95, 0.55, 0.8)
+	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	quad.material = qm
+	motes.draw_pass_1 = quad
+	motes.position = Vector3(0.0, 1.2, -0.5)
+	stage_root.add_child(motes)
+	var moonbeam := SpotLight3D.new()
+	moonbeam.light_color = Color(0.65, 0.8, 1.0)
+	moonbeam.light_energy = 1.3
+	moonbeam.spot_range = 16.0
+	moonbeam.spot_angle = 30.0
+	moonbeam.position = Vector3(3.5, 8.0, -2.0)
+	stage_root.add_child(moonbeam)
+	moonbeam.look_at(Vector3(0.0, 0.0, 0.0), Vector3.UP)
+
+
+func _build_stage_cavern() -> void:
+	var ground := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 8.5
+	cyl.bottom_radius = 9.4
+	cyl.height = 0.5
+	cyl.radial_segments = 40
+	ground.mesh = cyl
+	ground.material_override = _mat(Color(0.055, 0.052, 0.068), 1.0)
+	ground.position = Vector3(0.0, -0.25, 0.0)
+	stage_root.add_child(ground)
+	var disc := MeshInstance3D.new()
+	var disc_mesh := CylinderMesh.new()
+	disc_mesh.top_radius = 3.4
+	disc_mesh.bottom_radius = 3.4
+	disc_mesh.height = 0.06
+	disc_mesh.radial_segments = 40
+	disc.mesh = disc_mesh
+	disc.material_override = _mat(Color(0.085, 0.08, 0.1), 0.95)
+	disc.position = Vector3(0.0, 0.03, 0.0)
+	stage_root.add_child(disc)
+	# Rock patches.
+	for i in 12:
+		var p := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		var r := rng.randf_range(0.5, 1.4)
+		cm.top_radius = r
+		cm.bottom_radius = r
+		cm.height = 0.02
+		cm.radial_segments = 14
+		p.mesh = cm
+		p.material_override = _mat(Color(0.09 + float(i % 3) * 0.015, 0.085, 0.1), 1.0)
+		var ang := rng.randf_range(0.0, TAU)
+		var rad := rng.randf_range(1.4, 6.8)
+		p.position = Vector3(cos(ang) * rad, 0.012, sin(ang) * rad * 0.7 - 0.6)
+		stage_root.add_child(p)
+	# Glowing lava cracks radiating from center stage.
+	for i in 5:
+		var crack := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(rng.randf_range(1.2, 2.2), 0.015, 0.07)
+		crack.mesh = bm
+		var cmat := _mat(Color(0.5, 0.15, 0.02), 0.6)
+		cmat.emission_enabled = true
+		cmat.emission = Color(1.0, 0.38, 0.05)
+		cmat.emission_energy_multiplier = 2.4
+		crack.material_override = cmat
+		var ang := rng.randf_range(0.0, TAU)
+		crack.position = Vector3(cos(ang) * 2.6, 0.045, sin(ang) * 1.9)
+		crack.rotation.y = -ang
+		stage_root.add_child(crack)
+	# Lava pools with flickering lights.
+	var pool_spots := [Vector3(-3.9, 0.02, -2.1), Vector3(4.3, 0.02, -2.3), Vector3(-1.6, 0.02, -4.4)]
+	for spot in pool_spots:
+		var pool := MeshInstance3D.new()
+		var pm2 := CylinderMesh.new()
+		pm2.top_radius = rng.randf_range(0.9, 1.3)
+		pm2.bottom_radius = pm2.top_radius
+		pm2.height = 0.04
+		pm2.radial_segments = 20
+		pool.mesh = pm2
+		var pmat := _mat(Color(0.55, 0.16, 0.02), 0.4)
+		pmat.emission_enabled = true
+		pmat.emission = Color(1.0, 0.4, 0.06)
+		pmat.emission_energy_multiplier = 2.8
+		pool.material_override = pmat
+		pool.position = spot
+		stage_root.add_child(pool)
+		var ll := OmniLight3D.new()
+		ll.light_color = Color(1.0, 0.45, 0.12)
+		ll.light_energy = 1.15
+		ll.omni_range = 5.5
+		ll.position = spot + Vector3(0, 0.7, 0)
+		stage_root.add_child(ll)
+		lava_lights.append(ll)
+	# Back wall: ring of big rocks + far silhouettes (kept low/dark so lava
+	# pools and crystals stay visible in front of it).
+	for i in 11:
+		var x := -10.5 + float(i) * 2.1
+		_place_prop("rock_largeB.glb", Vector3(x, 0.0, -10.8 - float(i % 3) * 0.9), 3.6 + float(i % 4) * 0.6, 0.32)
+	for i in 6:
+		var ang := -1.2 + float(i) * 0.48
+		_place_prop("stone_largeA.glb", Vector3(sin(ang) * 7.4, 0.0, -abs(cos(ang)) * 7.4 - 1.6), 2.0 + float(i % 3) * 0.5, 0.45)
+	# Stalactites (hanging cones) + stalagmites.
+	for i in 9:
+		var st := MeshInstance3D.new()
+		var sm := CylinderMesh.new()
+		sm.top_radius = rng.randf_range(0.3, 0.55)
+		sm.bottom_radius = 0.02
+		sm.height = rng.randf_range(1.4, 2.6)
+		sm.radial_segments = 9
+		st.mesh = sm
+		st.material_override = _mat(Color(0.1, 0.095, 0.11), 1.0)
+		st.position = Vector3(-6.5 + float(i) * 1.6, 5.6 - sm.height * 0.5, -4.5 - float(i % 3) * 1.2)
+		stage_root.add_child(st)
+	for i in 7:
+		var sg := MeshInstance3D.new()
+		var gm := CylinderMesh.new()
+		gm.top_radius = 0.02
+		gm.bottom_radius = rng.randf_range(0.3, 0.5)
+		gm.height = rng.randf_range(0.8, 1.8)
+		gm.radial_segments = 9
+		sg.mesh = gm
+		sg.material_override = _mat(Color(0.11, 0.1, 0.12), 1.0)
+		var ang := rng.randf_range(0.0, TAU)
+		var rad := rng.randf_range(3.6, 6.4)
+		sg.position = Vector3(cos(ang) * rad, gm.height * 0.5, sin(ang) * rad * 0.7 - 1.0)
+		stage_root.add_child(sg)
+	# Crystal clusters (emissive shards) with one cyan light.
+	var crystal_spots := [Vector3(-2.6, 0, -1.9), Vector3(2.7, 0, -1.8), Vector3(-3.5, 0, 1.2), Vector3(3.6, 0, 1.4)]
+	for ci in crystal_spots.size():
+		var spot: Vector3 = crystal_spots[ci]
+		var col := Color(0.3, 0.85, 1.0) if ci % 2 == 0 else Color(0.72, 0.4, 1.0)
+		for j in 4:
+			var shard := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.2, rng.randf_range(0.9, 1.7), 0.2)
+			shard.mesh = bm
+			var smat := _mat(col.darkened(0.4), 0.25)
+			smat.emission_enabled = true
+			smat.emission = col
+			smat.emission_energy_multiplier = 2.4
+			shard.material_override = smat
+			shard.position = spot + Vector3(rng.randf_range(-0.25, 0.25), bm.size.y * 0.52, rng.randf_range(-0.2, 0.2))
+			shard.rotation = Vector3(deg_to_rad(rng.randf_range(-16.0, 16.0)), rng.randf_range(0.0, TAU), deg_to_rad(45.0))
+			stage_root.add_child(shard)
+		if ci == 0:
+			var cl := OmniLight3D.new()
+			cl.light_color = Color(0.35, 0.85, 1.0)
+			cl.light_energy = 0.8
+			cl.omni_range = 4.5
+			cl.position = spot + Vector3(0, 0.8, 0)
+			stage_root.add_child(cl)
+	# Scattered rocks/pebbles, foreground framing.
+	_place_prop("rock_smallA.glb", Vector3(-4.2, 0, 3.2), 0.8, 0.7)
+	_place_prop("rock_smallA.glb", Vector3(4.3, 0, 3.0), 0.7, 0.7)
+	_place_prop("stone_largeA.glb", Vector3(-3.8, 0, -1.8), 1.0, 0.7)
+	_place_prop("rock_largeB.glb", Vector3(3.9, 0, -2.0), 1.1, 0.7)
+	for i in 6:
+		var ang := rng.randf_range(0.0, TAU)
+		var rad := rng.randf_range(2.4, 5.4)
+		_place_prop("rock_smallA.glb", Vector3(cos(ang) * rad, 0.0, sin(ang) * rad * 0.7), rng.randf_range(0.18, 0.34), 0.8)
+	# Rising embers + dust motes.
+	var embers := GPUParticles3D.new()
+	embers.amount = 40
+	embers.lifetime = 3.2
+	var epm := ParticleProcessMaterial.new()
+	epm.direction = Vector3(0, 1, 0)
+	epm.spread = 22.0
+	epm.initial_velocity_min = 0.25
+	epm.initial_velocity_max = 0.7
+	epm.gravity = Vector3.ZERO
+	epm.orbit_velocity_min = 0.04
+	epm.orbit_velocity_max = 0.14
+	epm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	epm.emission_box_extents = Vector3(4.5, 0.3, 3.0)
+	epm.scale_min = 0.5
+	epm.scale_max = 1.1
+	embers.process_material = epm
+	var eq := QuadMesh.new()
+	eq.size = Vector2(0.035, 0.035)
+	var eqm := _unshaded(Color(1.0, 0.52, 0.14, 0.8))
+	eqm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	eq.material = eqm
+	embers.draw_pass_1 = eq
+	embers.position = Vector3(0.0, 0.3, -0.8)
+	stage_root.add_child(embers)
+	# Cool shaft from above (cave mouth light).
+	var shaft := SpotLight3D.new()
+	shaft.light_color = Color(0.75, 0.85, 1.0)
+	shaft.light_energy = 1.5
+	shaft.spot_range = 18.0
+	shaft.spot_angle = 26.0
+	shaft.position = Vector3(-2.5, 8.5, 1.0)
+	stage_root.add_child(shaft)
+	shaft.look_at(Vector3(0.0, 0.0, 0.0), Vector3.UP)
+
 
 # ---------------------------------------------------------------- characters
 func _node_aabb(n: Node) -> AABB:
@@ -488,6 +1143,19 @@ func _node_aabb(n: Node) -> AABB:
 
 func _node_height(n: Node) -> float:
 	return _node_aabb(n).size.y
+
+
+func _skeleton_span(n: Node) -> float:
+	var skel := _find_skeleton(n)
+	if skel == null:
+		return 0.0
+	var lo := INF
+	var hi := -INF
+	for i in skel.get_bone_count():
+		var y := (skel.global_transform * skel.get_bone_global_pose(i)).origin.y
+		lo = minf(lo, y)
+		hi = maxf(hi, y)
+	return hi - lo if hi > lo else 0.0
 
 func _find_node_named(root: Node, want: String) -> Node:
 	var stack: Array[Node] = [root]
@@ -536,7 +1204,20 @@ func _each_mesh(root: Node) -> Array[MeshInstance3D]:
 ## Unified material treatment: every character gets the same roughness/specular
 ## language; per-character palette tweaks come from `tweaks` (material name ->
 ## dict with optional albedo (multiply), set_albedo, roughness, emission, alpha).
-func _apply_style(inst: Node3D, tweaks: Dictionary) -> void:
+var _rim_shader: Shader
+
+func _rim_material(color: Color, strength: float) -> ShaderMaterial:
+	if _rim_shader == null:
+		_rim_shader = Shader.new()
+		_rim_shader.code = "shader_type spatial;\nrender_mode blend_add, depth_draw_never, cull_back;\nuniform vec4 rim_color : source_color = vec4(0.5, 0.7, 1.0, 1.0);\nuniform float strength = 0.3;\nvoid fragment() {\n\tfloat f = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);\n\tALBEDO = rim_color.rgb * f * strength;\n\tALPHA = f * strength;\n}\n"
+	var sm := ShaderMaterial.new()
+	sm.shader = _rim_shader
+	sm.set_shader_parameter("rim_color", color)
+	sm.set_shader_parameter("strength", strength)
+	return sm
+
+
+func _apply_style(inst: Node3D, tweaks: Dictionary, rim_color: Color = Color(0.5, 0.7, 1.0), rim_strength: float = 0.3) -> void:
 	for mi in _each_mesh(inst):
 		if mi.mesh == null:
 			continue
@@ -548,6 +1229,7 @@ func _apply_style(inst: Node3D, tweaks: Dictionary) -> void:
 			dup.roughness = 0.82
 			dup.metallic = 0.0
 			dup.metallic_specular = 0.35
+			dup.next_pass = _rim_material(rim_color, rim_strength)
 			var tw: Dictionary = tweaks.get(m.resource_name, {})
 			if tw.is_empty():
 				tw = tweaks.get("*", {})
@@ -573,7 +1255,10 @@ func _spawn_character(path: String, pos: Vector3, target_h: float, is_hero: bool
 	var holder := Node3D.new()
 	holder.position = pos
 	add_child(holder)
-	var scene: PackedScene = load(path)
+	var scene: PackedScene = scene_cache.get(path)
+	if scene == null:
+		scene = load(path)
+		scene_cache[path] = scene
 	if scene == null:
 		var cap := MeshInstance3D.new()
 		var cm := CapsuleMesh.new()
@@ -588,6 +1273,11 @@ func _spawn_character(path: String, pos: Vector3, target_h: float, is_hero: bool
 	holder.add_child(inst)
 	_style_character(inst, kind)
 	var h := _node_height(inst)
+	# Skinned rigs with armature scale (golem 25x) misreport mesh AABB height;
+	# the skeleton bone span is the ground truth for rendered size.
+	var span := _skeleton_span(inst)
+	if span > 0.01:
+		h = maxf(h, span * 1.12)
 	if h > 0.01:
 		inst.scale = Vector3.ONE * (target_h / h)
 	inst.rotation.y = deg_to_rad(HERO_FACE_DEG if is_hero else ENEMY_FACE_DEG)
@@ -618,52 +1308,96 @@ func _style_character(inst: Node3D, kind: String) -> void:
 	match kind:
 		"hero":
 			_hide_hero_variants(inst)
-			_apply_style(inst, {"*": {"albedo": Color(1.06, 1.0, 0.94)}})
-			# Cape: deep red with a hint of emissive trim so it reads against dark stage.
+			_apply_style(inst, {"*": {"albedo": Color(1.06, 1.0, 0.94)}}, Color(0.55, 0.72, 1.0), 0.32)
+			# Cape: deep red with emissive trim; angled toward camera side so it
+			# reads from the battle angle (hero faces +x/+z quadrant).
 			var cape := _find_node_named(inst, "Knight_Cape") as MeshInstance3D
 			hero_cape = cape
 			if cape:
-				var cm := _mat(Color(0.5, 0.06, 0.09), 0.9)
+				var cm := _mat(Color(0.55, 0.07, 0.1), 0.9)
 				cm.emission_enabled = true
-				cm.emission = Color(0.45, 0.04, 0.05)
-				cm.emission_energy_multiplier = 0.35
+				cm.emission = Color(0.5, 0.05, 0.06)
+				cm.emission_energy_multiplier = 0.45
 				cape.material_override = cm
+				cape.rotation.y = deg_to_rad(-16.0)
+				cape.scale = cape.scale * Vector3(1.15, 1.05, 1.0)
 			# Bigger sword so it reads at idle.
 			var sword := _find_node_named(inst, "1H_Sword") as Node3D
 			hero_sword = sword
 			if sword:
-				sword.scale = sword.scale * 1.25
-			# Helmet plume + glowing visor slit for face readability.
+				sword.scale = sword.scale * 1.3
+			# Shield emblem: glowing ember disc on the visible shield.
+			for mi in _each_mesh(inst):
+				if mi.name.contains("Shield") and mi.visible:
+					var emblem := MeshInstance3D.new()
+					var em := CylinderMesh.new()
+					em.top_radius = 0.09
+					em.bottom_radius = 0.09
+					em.height = 0.02
+					emblem.mesh = em
+					var emat := _mat(Color(0.6, 0.2, 0.03), 0.4)
+					emat.emission_enabled = true
+					emat.emission = Color(1.0, 0.5, 0.1)
+					emat.emission_energy_multiplier = 1.8
+					emblem.material_override = emat
+					emblem.rotation.x = deg_to_rad(90.0)
+					emblem.position = Vector3(0.0, 0.02, 0.06)
+					mi.add_child(emblem)
+					break
+			# Cape cloth: separate flared panel on the chest bone (the skinned
+			# Knight_Cape can't be re-posed; this guarantees cape visibility
+			# from the battle camera). Sways in _process.
+			var chest_att := _bone_attach(inst, ["chest"])
+			if chest_att:
+				var cloth := MeshInstance3D.new()
+				var cbm := BoxMesh.new()
+				cbm.size = Vector3(0.52, 0.95, 0.03)
+				cloth.mesh = cbm
+				var cmat2 := _mat(Color(0.55, 0.07, 0.1), 0.9)
+				cmat2.emission_enabled = true
+				cmat2.emission = Color(0.5, 0.05, 0.06)
+				cmat2.emission_energy_multiplier = 0.4
+				cloth.material_override = cmat2
+				cloth.position = Vector3(0.0, -0.32, -0.24)
+				cloth.rotation.x = deg_to_rad(14.0)
+				chest_att.add_child(cloth)
+				hero_cape_cloth = cloth
+			# Helmet plume (bigger, sways in _process) + glowing visor slit.
 			var head_att := _bone_attach(inst, ["head"])
 			if head_att:
 				var plume := MeshInstance3D.new()
 				var sm := SphereMesh.new()
-				sm.radius = 0.11
-				sm.height = 0.18
+				sm.radius = 0.14
+				sm.height = 0.24
 				plume.mesh = sm
-				plume.material_override = _mat(Color(0.75, 0.1, 0.12), 0.85)
-				plume.scale = Vector3(0.6, 1.7, 2.6)
-				plume.position = Vector3(0.0, 0.5, -0.02)
-				plume.rotation.x = deg_to_rad(-18.0)
+				var pmat := _mat(Color(0.88, 0.13, 0.15), 0.85)
+				pmat.emission_enabled = true
+				pmat.emission = Color(0.6, 0.06, 0.07)
+				pmat.emission_energy_multiplier = 0.5
+				plume.material_override = pmat
+				plume.scale = Vector3(0.75, 2.9, 2.2)
+				plume.position = Vector3(0.0, 1.06, 0.1)
+				plume.rotation.x = deg_to_rad(-6.0)
 				head_att.add_child(plume)
+				hero_plume = plume
 				var visor := MeshInstance3D.new()
 				var vm := BoxMesh.new()
-				vm.size = Vector3(0.18, 0.03, 0.02)
+				vm.size = Vector3(0.19, 0.035, 0.02)
 				visor.mesh = vm
 				var vmat := _mat(Color(0.1, 0.05, 0.0), 0.4)
 				vmat.emission_enabled = true
 				vmat.emission = Color(1.0, 0.62, 0.15)
-				vmat.emission_energy_multiplier = 2.4
+				vmat.emission_energy_multiplier = 2.6
 				visor.material_override = vmat
 				visor.position = Vector3(0.0, 0.13, 0.21)
 				head_att.add_child(visor)
-		"Moss Slime":
+		"moss_slime":
 			_apply_style(inst, {
 				"Main": {"set_albedo": Color(0.32, 0.78, 0.3, 0.9), "roughness": 0.16, "clearcoat": 0.7, "alpha": 0.9},
 				"Main_Dark": {"set_albedo": Color(0.16, 0.45, 0.18), "roughness": 0.3},
 				"Horns": {"set_albedo": Color(0.72, 0.55, 0.3)},
 				"Eyes": {"set_albedo": Color(0.05, 0.05, 0.08), "roughness": 0.2},
-			})
+			}, Color(0.55, 1.0, 0.6), 0.3)
 			# Inner core visible through the glossy translucent body.
 			var core := MeshInstance3D.new()
 			var csm := SphereMesh.new()
@@ -677,60 +1411,54 @@ func _style_character(inst: Node3D, kind: String) -> void:
 			core.material_override = cmat
 			core.position = Vector3(0.0, 0.34, 0.0)
 			inst.add_child(core)
-		"Cave Goblin":
-			# Orc restyled into a goblin: saturated green skin, darker gear, gold accent.
-			_apply_style(inst, {
-				"Orc_Main": {"set_albedo": Color(0.36, 0.66, 0.24)},
-				"Orc_Secondary": {"set_albedo": Color(0.2, 0.42, 0.16)},
-				"Orc_Mouth": {"set_albedo": Color(0.4, 0.14, 0.14)},
-				"Belt": {"set_albedo": Color(0.35, 0.22, 0.12)},
-				"Orc_Hair": {"set_albedo": Color(0.12, 0.09, 0.06)},
-				"Gold": {"set_albedo": Color(0.95, 0.75, 0.25), "roughness": 0.35},
-				"Eye_White": {"set_albedo": Color(0.95, 0.95, 0.9), "roughness": 0.25},
-				"Eye_Black": {"set_albedo": Color(0.04, 0.04, 0.05), "roughness": 0.2},
-				"Metal": {"set_albedo": Color(0.65, 0.68, 0.72), "roughness": 0.35},
-				"Wood": {"set_albedo": Color(0.4, 0.27, 0.15)},
-			})
-			# Long goblin ears on the head bone.
-			var head_att := _bone_attach(inst, ["Head"])
-			if head_att:
-				var bs := head_att.global_transform.basis.x.length()
-				var inv := 1.0 / bs if bs > 0.001 else 1.0
-				for side in [-1.0, 1.0]:
-					var ear := MeshInstance3D.new()
-					var em := CylinderMesh.new()
-					em.top_radius = 0.005
-					em.bottom_radius = 0.05
-					em.height = 0.34
-					ear.mesh = em
-					ear.material_override = _mat(Color(0.36, 0.66, 0.24), 0.8)
-					ear.position = Vector3(side * 0.17, 0.16, 0.0) * inv
-					ear.scale = Vector3.ONE * inv
-					ear.rotation.z = deg_to_rad(side * -62.0)
-					head_att.add_child(ear)
-			# Dagger in the right hand.
-			var hand_att := _bone_attach(inst, ["Hand.R", "LowerArm.R"])
-			if hand_att:
-				var bs2 := hand_att.global_transform.basis.x.length()
-				var inv2 := 1.0 / bs2 if bs2 > 0.001 else 1.0
-				var blade := MeshInstance3D.new()
-				var bmesh := BoxMesh.new()
-				bmesh.size = Vector3(0.03, 0.3, 0.07)
-				blade.mesh = bmesh
-				blade.material_override = _mat(Color(0.78, 0.8, 0.85), 0.3)
-				blade.position = Vector3(0.0, 0.16, 0.0) * inv2
-				blade.scale = Vector3.ONE * inv2
-				hand_att.add_child(blade)
-				var grip := MeshInstance3D.new()
-				var gmesh := CylinderMesh.new()
-				gmesh.top_radius = 0.025
-				gmesh.bottom_radius = 0.025
-				gmesh.height = 0.12
-				grip.mesh = gmesh
-				grip.material_override = _mat(Color(0.35, 0.22, 0.12), 0.85)
-				grip.scale = Vector3.ONE * inv2
-				hand_att.add_child(grip)
-		"Ember Wolf":
+			# Bigger readable eyes: glossy spheres with white glints on the face.
+			var aabb := _node_aabb(inst)
+			var eye_r := aabb.size.y * 0.085
+			for side in [-1.0, 1.0]:
+				var eye := MeshInstance3D.new()
+				var esm := SphereMesh.new()
+				esm.radius = eye_r
+				esm.height = eye_r * 2.0
+				eye.mesh = esm
+				eye.material_override = _mat(Color(0.04, 0.04, 0.07), 0.12)
+				eye.position = Vector3(aabb.get_center().x + side * aabb.size.x * 0.17, aabb.position.y + aabb.size.y * 0.52, aabb.position.z + aabb.size.z * 0.9)
+				inst.add_child(eye)
+				var glint := MeshInstance3D.new()
+				var gsm := SphereMesh.new()
+				gsm.radius = eye_r * 0.32
+				gsm.height = eye_r * 0.64
+				glint.mesh = gsm
+				glint.material_override = _unshaded(Color(1, 1, 1))
+				glint.position = eye.position + Vector3(eye_r * 0.3, eye_r * 0.35, eye_r * 0.75)
+				inst.add_child(glint)
+		"cave_goblin":
+			if _enemy_asset("cave_goblin").ends_with("goblin_true.glb"):
+				_apply_style(inst, {"*": {"albedo": Color(0.92, 1.05, 0.85)}}, Color(0.6, 1.0, 0.5), 0.3)
+				# Dagger in the right hand bone (Arm.R_end).
+				var hand_att := _bone_attach(inst, ["Arm.R_end", "Arm.R"])
+				if hand_att:
+					var bs := hand_att.global_transform.basis.x.length()
+					var inv := 1.0 / bs if bs > 0.001 else 1.0
+					var blade := MeshInstance3D.new()
+					var bmesh := BoxMesh.new()
+					bmesh.size = Vector3(0.035, 0.34, 0.08)
+					blade.mesh = bmesh
+					blade.material_override = _mat(Color(0.8, 0.82, 0.87), 0.3)
+					blade.position = Vector3(0.0, 0.18, 0.0) * inv
+					blade.scale = Vector3.ONE * inv
+					hand_att.add_child(blade)
+					var grip := MeshInstance3D.new()
+					var gmesh := CylinderMesh.new()
+					gmesh.top_radius = 0.028
+					gmesh.bottom_radius = 0.028
+					gmesh.height = 0.13
+					grip.mesh = gmesh
+					grip.material_override = _mat(Color(0.35, 0.22, 0.12), 0.85)
+					grip.scale = Vector3.ONE * inv
+					hand_att.add_child(grip)
+			else:
+				_style_goblin_restyle(inst)
+		"ember_wolf":
 			wolf_skel = _find_skeleton(inst)
 			wolf_tail_bones.clear()
 			if wolf_skel:
@@ -743,7 +1471,7 @@ func _style_character(inst: Node3D, kind: String) -> void:
 				"Main_Light": {"set_albedo": Color(0.45, 0.3, 0.2)},
 				"Eyes_Black": {"set_albedo": Color(0.2, 0.08, 0.0), "emission": Color(1.0, 0.45, 0.08), "emission_energy": 2.2},
 				"Nose": {"set_albedo": Color(0.08, 0.07, 0.07), "roughness": 0.3},
-			})
+			}, Color(1.0, 0.55, 0.25), 0.34)
 			# Ember mane: glowing cones along the spine (inst-local space).
 			var aabb := _node_aabb(inst)
 			var along_x := aabb.size.x >= aabb.size.z
@@ -789,62 +1517,224 @@ func _style_character(inst: Node3D, kind: String) -> void:
 			embers.draw_pass_1 = eq
 			embers.position = Vector3(0.0, 0.75, 0.0)
 			inst.add_child(embers)
-		"Obsidian Warden":
-			# KayKit Mage restyled as an obsidian construct: dark blue-black
-			# multiply over the texture, emissive cyan core + staff orb + rune ring.
-			for hide_name in ["Spellbook", "Spellbook_open", "1H_Wand"]:
-				var hn := _find_node_named(inst, hide_name) as Node3D
-				if hn:
-					hn.visible = false
-			_apply_style(inst, {"*": {"albedo": Color(0.3, 0.34, 0.52), "roughness": 0.55}})
-			var chest_att := _bone_attach(inst, ["chest"])
-			if chest_att:
-				var core := MeshInstance3D.new()
-				var csm := SphereMesh.new()
-				csm.radius = 0.07
-				csm.height = 0.14
-				core.mesh = csm
-				var cmat := _mat(Color(0.1, 0.3, 0.4), 0.3)
-				cmat.emission_enabled = true
-				cmat.emission = Color(0.25, 0.85, 1.0)
-				cmat.emission_energy_multiplier = 2.6
-				core.material_override = cmat
-				core.position = Vector3(0.0, 0.05, 0.16)
-				chest_att.add_child(core)
-			var hand_att := _bone_attach(inst, ["hand.r", "handslot.r"])
-			if hand_att:
-				var orb := MeshInstance3D.new()
-				var osm := SphereMesh.new()
-				osm.radius = 0.08
-				osm.height = 0.16
-				orb.mesh = osm
-				var omat := _mat(Color(0.1, 0.3, 0.4), 0.25)
-				omat.emission_enabled = true
-				omat.emission = Color(0.3, 0.9, 1.0)
-				omat.emission_energy_multiplier = 3.0
-				orb.material_override = omat
-				orb.position = Vector3(0.0, 0.95, 0.0)
-				hand_att.add_child(orb)
-				var glow := OmniLight3D.new()
-				glow.light_color = Color(0.3, 0.85, 1.0)
-				glow.light_energy = 0.9
-				glow.omni_range = 3.2
-				glow.position = orb.position
-				hand_att.add_child(glow)
-			# Rune ring at the feet (rotates in _process).
-			warden_rune = MeshInstance3D.new()
-			var tm := TorusMesh.new()
-			tm.inner_radius = 0.62
-			tm.outer_radius = 0.72
-			warden_rune.mesh = tm
-			var rmat := _mat(Color(0.1, 0.3, 0.4), 0.4)
-			rmat.emission_enabled = true
-			rmat.emission = Color(0.25, 0.8, 1.0)
-			rmat.emission_energy_multiplier = 1.8
-			warden_rune.material_override = rmat
-			warden_rune.position = Vector3(0.0, 0.06, 0.0)
-			warden_rune.rotation.x = deg_to_rad(90.0)
-			inst.add_child(warden_rune)
+		"obsidian_warden":
+			_style_warden(inst)
+		"ember_imp":
+			_style_imp(inst)
+		"stone_golem":
+			_style_golem(inst)
+
+
+func _style_goblin_restyle(inst: Node3D) -> void:
+	# Orc restyled into a goblin (v3: longer ears, hunched lean, patched armor).
+	_apply_style(inst, {
+		"Orc_Main": {"set_albedo": Color(0.36, 0.66, 0.24)},
+		"Orc_Secondary": {"set_albedo": Color(0.2, 0.42, 0.16)},
+		"Orc_Mouth": {"set_albedo": Color(0.4, 0.14, 0.14)},
+		"Belt": {"set_albedo": Color(0.35, 0.22, 0.12)},
+		"Orc_Hair": {"set_albedo": Color(0.12, 0.09, 0.06)},
+		"Gold": {"set_albedo": Color(0.95, 0.75, 0.25), "roughness": 0.35},
+		"Eye_White": {"set_albedo": Color(0.95, 0.95, 0.9), "roughness": 0.25},
+		"Eye_Black": {"set_albedo": Color(0.04, 0.04, 0.05), "roughness": 0.2},
+		"Metal": {"set_albedo": Color(0.65, 0.68, 0.72), "roughness": 0.35},
+		"Wood": {"set_albedo": Color(0.4, 0.27, 0.15)},
+	}, Color(0.6, 1.0, 0.5), 0.3)
+	var head_att := _bone_attach(inst, ["Head"])
+	if head_att:
+		var bs := head_att.global_transform.basis.x.length()
+		var inv := 1.0 / bs if bs > 0.001 else 1.0
+		for side in [-1.0, 1.0]:
+			var ear := MeshInstance3D.new()
+			var em := CylinderMesh.new()
+			em.top_radius = 0.004
+			em.bottom_radius = 0.055
+			em.height = 0.46
+			ear.mesh = em
+			ear.material_override = _mat(Color(0.36, 0.66, 0.24), 0.8)
+			ear.position = Vector3(side * 0.18, 0.17, 0.0) * inv
+			ear.scale = Vector3.ONE * inv
+			ear.rotation.z = deg_to_rad(side * -68.0)
+			head_att.add_child(ear)
+	# Hunched lean around the ground pivot.
+	inst.rotation.x = deg_to_rad(7.0)
+	# Dagger in the right hand.
+	var hand_att := _bone_attach(inst, ["Hand.R", "LowerArm.R"])
+	if hand_att:
+		var bs2 := hand_att.global_transform.basis.x.length()
+		var inv2 := 1.0 / bs2 if bs2 > 0.001 else 1.0
+		var blade := MeshInstance3D.new()
+		var bmesh := BoxMesh.new()
+		bmesh.size = Vector3(0.03, 0.3, 0.07)
+		blade.mesh = bmesh
+		blade.material_override = _mat(Color(0.78, 0.8, 0.85), 0.3)
+		blade.position = Vector3(0.0, 0.16, 0.0) * inv2
+		blade.scale = Vector3.ONE * inv2
+		hand_att.add_child(blade)
+		var grip := MeshInstance3D.new()
+		var gmesh := CylinderMesh.new()
+		gmesh.top_radius = 0.025
+		gmesh.bottom_radius = 0.025
+		gmesh.height = 0.12
+		grip.mesh = gmesh
+		grip.material_override = _mat(Color(0.35, 0.22, 0.12), 0.85)
+		grip.scale = Vector3.ONE * inv2
+		hand_att.add_child(grip)
+
+
+func _style_warden(inst: Node3D) -> void:
+	# KayKit Mage restyled as an obsidian construct: dark blue-black
+	# multiply over the texture, emissive cyan core + staff orb + rune ring.
+	for hide_name in ["Spellbook", "Spellbook_open", "1H_Wand"]:
+		var hn := _find_node_named(inst, hide_name) as Node3D
+		if hn:
+			hn.visible = false
+	_apply_style(inst, {"*": {"albedo": Color(0.3, 0.34, 0.52), "roughness": 0.55}}, Color(0.35, 0.85, 1.0), 0.4)
+	var chest_att := _bone_attach(inst, ["chest"])
+	if chest_att:
+		var core := MeshInstance3D.new()
+		var csm := SphereMesh.new()
+		csm.radius = 0.075
+		csm.height = 0.15
+		core.mesh = csm
+		var cmat := _mat(Color(0.1, 0.3, 0.4), 0.3)
+		cmat.emission_enabled = true
+		cmat.emission = Color(0.25, 0.85, 1.0)
+		cmat.emission_energy_multiplier = 3.0
+		core.material_override = cmat
+		core.position = Vector3(0.0, 0.05, 0.16)
+		chest_att.add_child(core)
+		warden_core = core
+	var hand_att := _bone_attach(inst, ["hand.r", "handslot.r"])
+	if hand_att:
+		var orb := MeshInstance3D.new()
+		var osm := SphereMesh.new()
+		osm.radius = 0.09
+		osm.height = 0.18
+		orb.mesh = osm
+		var omat := _mat(Color(0.1, 0.3, 0.4), 0.25)
+		omat.emission_enabled = true
+		omat.emission = Color(0.3, 0.9, 1.0)
+		omat.emission_energy_multiplier = 3.4
+		orb.material_override = omat
+		orb.position = Vector3(0.0, 0.95, 0.0)
+		hand_att.add_child(orb)
+		warden_orb = orb
+		var glow := OmniLight3D.new()
+		glow.light_color = Color(0.3, 0.85, 1.0)
+		glow.light_energy = 0.9
+		glow.omni_range = 3.2
+		glow.position = orb.position
+		hand_att.add_child(glow)
+	# Rune ring at the feet (rotates in _process) — brighter in v3.
+	warden_rune = MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.62
+	tm.outer_radius = 0.74
+	warden_rune.mesh = tm
+	var rmat := _mat(Color(0.1, 0.3, 0.4), 0.4)
+	rmat.emission_enabled = true
+	rmat.emission = Color(0.25, 0.8, 1.0)
+	rmat.emission_energy_multiplier = 2.8
+	warden_rune.material_override = rmat
+	warden_rune.position = Vector3(0.0, 0.06, 0.0)
+	warden_rune.rotation.x = deg_to_rad(90.0)
+	inst.add_child(warden_rune)
+
+
+func _style_imp(inst: Node3D) -> void:
+	# Ember Imp: fiery red-orange treatment + horns + ember motes. Works on a
+	# true imp/demon model or the skeleton fallback (bone-white -> ember-tinted).
+	var asset := _enemy_asset("ember_imp")
+	if asset.ends_with("skeleton.glb"):
+		_apply_style(inst, {"*": {"albedo": Color(1.05, 0.72, 0.5), "roughness": 0.7}}, Color(1.0, 0.5, 0.2), 0.38)
+	elif asset.ends_with("slime.glb"):
+		# Slime fallback: fiery magma-blob palette so it never reads as the
+		# Glade slime.
+		_apply_style(inst, {
+			"Main": {"set_albedo": Color(0.92, 0.38, 0.12, 0.92), "roughness": 0.2, "clearcoat": 0.6, "alpha": 0.92, "emission": Color(0.9, 0.3, 0.05), "emission_energy": 0.55},
+			"Main_Dark": {"set_albedo": Color(0.5, 0.16, 0.05), "roughness": 0.35},
+			"Horns": {"set_albedo": Color(0.2, 0.09, 0.05)},
+			"Eyes": {"set_albedo": Color(0.1, 0.03, 0.0), "emission": Color(1.0, 0.5, 0.08), "emission_energy": 1.6},
+		}, Color(1.0, 0.5, 0.2), 0.4)
+	else:
+		_apply_style(inst, {"*": {"albedo": Color(1.1, 0.62, 0.42)}}, Color(1.0, 0.5, 0.2), 0.38)
+	# Horns on the head bone (only for fallbacks — the true demon has its own).
+	var head_att := _bone_attach(inst, ["Head", "head"]) if not asset.ends_with("imp.glb") else null
+	if head_att:
+		var bs := head_att.global_transform.basis.x.length()
+		var inv := 1.0 / bs if bs > 0.001 else 1.0
+		for side in [-1.0, 1.0]:
+			var horn := MeshInstance3D.new()
+			var hm := CylinderMesh.new()
+			hm.top_radius = 0.004
+			hm.bottom_radius = 0.04
+			hm.height = 0.3
+			horn.mesh = hm
+			horn.material_override = _mat(Color(0.25, 0.1, 0.06), 0.6)
+			horn.position = Vector3(side * 0.13, 0.3, 0.0) * inv
+			horn.scale = Vector3.ONE * inv
+			horn.rotation.z = deg_to_rad(side * -28.0)
+			head_att.add_child(horn)
+	# Ember motes.
+	var embers := GPUParticles3D.new()
+	embers.amount = 16
+	embers.lifetime = 1.4
+	var epm := ParticleProcessMaterial.new()
+	epm.direction = Vector3(0, 1, 0)
+	epm.spread = 30.0
+	epm.initial_velocity_min = 0.2
+	epm.initial_velocity_max = 0.5
+	epm.gravity = Vector3.ZERO
+	epm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	epm.emission_box_extents = Vector3(0.3, 0.4, 0.3)
+	embers.process_material = epm
+	var eq := QuadMesh.new()
+	eq.size = Vector2(0.032, 0.032)
+	var eqm := _unshaded(Color(1.0, 0.52, 0.14, 0.9))
+	eqm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	eq.material = eqm
+	embers.draw_pass_1 = eq
+	embers.position = Vector3(0.0, 0.7, 0.0)
+	inst.add_child(embers)
+
+
+func _style_golem(inst: Node3D) -> void:
+	# Stone Golem: gray rock treatment + glowing lava core + crystal shoulder.
+	var is_warden_fallback := _enemy_asset("stone_golem").ends_with("warden_mage.glb")
+	if is_warden_fallback:
+		for hide_name in ["Spellbook", "Spellbook_open", "1H_Wand"]:
+			var hn := _find_node_named(inst, hide_name) as Node3D
+			if hn:
+				hn.visible = false
+		_apply_style(inst, {"*": {"albedo": Color(0.42, 0.4, 0.42), "roughness": 0.95}}, Color(1.0, 0.55, 0.25), 0.3)
+	else:
+		_apply_style(inst, {"*": {"albedo": Color(0.85, 0.83, 0.85), "roughness": 0.95}}, Color(1.0, 0.55, 0.25), 0.3)
+	var chest_att := _bone_attach(inst, ["chest", "Chest", "Spine", "spine", "Body", "Center"])
+	if chest_att:
+		# Golem rig carries a 25x armature scale — compensate so the core
+		# stays a small glowing heart, not a balloon.
+		var bs := chest_att.global_transform.basis.x.length()
+		var inv := 1.0 / bs if bs > 0.001 else 1.0
+		var core := MeshInstance3D.new()
+		var csm := SphereMesh.new()
+		csm.radius = 0.09
+		csm.height = 0.18
+		core.mesh = csm
+		var cmat := _mat(Color(0.5, 0.15, 0.02), 0.35)
+		cmat.emission_enabled = true
+		cmat.emission = Color(1.0, 0.42, 0.06)
+		cmat.emission_energy_multiplier = 3.0
+		core.material_override = cmat
+		core.position = Vector3(0.0, 0.05, 0.18) * inv
+		core.scale = Vector3.ONE * inv
+		chest_att.add_child(core)
+		var glow := OmniLight3D.new()
+		glow.light_color = Color(1.0, 0.45, 0.12)
+		glow.light_energy = 0.8
+		glow.omni_range = 3.0
+		glow.position = core.position
+		chest_att.add_child(glow)
+
 
 func _hide_hero_variants(root: Node) -> void:
 	var hide := ["2H_Sword", "1H_Sword_Offhand", "Badge_Shield", "Rectangle_Shield", "Spike_Shield"]
@@ -1004,7 +1894,7 @@ func _flash(node: Node3D, color: Color) -> void:
 func _hit_stop(duration: float = 0.07) -> void:
 	Engine.time_scale = 0.06
 	await get_tree().create_timer(duration, true, false, true).timeout
-	Engine.time_scale = 1.0
+	Engine.time_scale = speed_mult
 
 func _camera_punch() -> void:
 	var tw := create_tween()
@@ -1109,6 +1999,13 @@ func _build_ui() -> void:
 	vignette.modulate.a = 0.0
 	ui_layer.add_child(vignette)
 
+	# v3: screen-space red flash when the hero takes damage.
+	hit_flash = ColorRect.new()
+	hit_flash.color = Color(0.85, 0.08, 0.05, 0.0)
+	hit_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hit_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_layer.add_child(hit_flash)
+
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 18)
@@ -1134,6 +2031,52 @@ func _build_ui() -> void:
 	gold_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 	top.add_child(gold_label)
 	root.add_child(top)
+
+	# v3 top bar: area switch, battle speed, sound mute + combo counter.
+	var bar2 := HBoxContainer.new()
+	bar2.add_theme_constant_override("separation", 10)
+	var area_btn := Button.new()
+	area_btn.text = "Area: Glade"
+	area_btn.add_theme_font_size_override("font_size", 28)
+	area_btn.custom_minimum_size = Vector2(0, 64)
+	area_btn.pressed.connect(func() -> void:
+		_sfx("ui_confirm", -5.0)
+		_cycle_area(area_btn))
+	bar2.add_child(area_btn)
+	var speed_btn := Button.new()
+	speed_btn.text = "Speed 1x"
+	speed_btn.add_theme_font_size_override("font_size", 28)
+	speed_btn.custom_minimum_size = Vector2(0, 64)
+	speed_btn.pressed.connect(func() -> void:
+		speed_mult = 2.0 if speed_mult < 1.5 else 1.0
+		Engine.time_scale = speed_mult
+		speed_btn.text = "Speed %dx" % int(speed_mult)
+		_save_settings()
+		_sfx("click", -5.0))
+	bar2.add_child(speed_btn)
+	var sound_btn := Button.new()
+	sound_btn.text = "Sound OFF" if muted else "Sound ON"
+	sound_btn.add_theme_font_size_override("font_size", 28)
+	sound_btn.custom_minimum_size = Vector2(0, 64)
+	sound_btn.pressed.connect(func() -> void:
+		_set_muted(not muted)
+		sound_btn.text = "Sound OFF" if muted else "Sound ON"
+		if not muted:
+			_sfx("ui_confirm", -5.0))
+	bar2.add_child(sound_btn)
+	var bar_spacer := Control.new()
+	bar_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar2.add_child(bar_spacer)
+	combo_label = Label.new()
+	combo_label.text = ""
+	combo_label.add_theme_font_size_override("font_size", 40)
+	combo_label.add_theme_color_override("font_color", Color(1.0, 0.72, 0.2))
+	combo_label.modulate.a = 0.0
+	bar2.add_child(combo_label)
+	root.add_child(bar2)
+	_area_button = area_btn
+	_speed_button = speed_btn
+	_sound_button = sound_btn
 
 	# Enemy plate: medallion (initial) + name/level.
 	var plate := HBoxContainer.new()
@@ -1162,14 +2105,20 @@ func _build_ui() -> void:
 	enemy_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	plate.add_child(enemy_name_label)
 	root.add_child(plate)
+	enemy_plate = plate
 	var estack := _hp_stack(Color(0.92, 0.3, 0.3))
 	root.add_child(estack[0])
+	enemy_hp_holder = estack[0]
 	enemy_hp_bar = estack[1]
 	enemy_hp_ghost = estack[2]
 	enemy_hp_text = Label.new()
 	enemy_hp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	enemy_hp_text.add_theme_font_size_override("font_size", 32)
 	root.add_child(enemy_hp_text)
+	# Enemy plate stays hidden until the first battle begins (title is clean).
+	plate.visible = false
+	enemy_hp_holder.visible = false
+	enemy_hp_text.visible = false
 
 	banner_label = Label.new()
 	banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1224,6 +2173,7 @@ func _build_ui() -> void:
 		_style_btn(b, d[2])
 		var key: String = d[0]
 		b.pressed.connect(func() -> void:
+			_sfx("click", -6.0)
 			_pop_button(b)
 			_on_action(key))
 		# Cooldown sweep overlay (dark veil shrinking as cooldown drains).
@@ -1262,66 +2212,188 @@ func _show_turn(text: String) -> void:
 	tw.tween_property(turn_label, "modulate:a", 0.0, 0.35)
 
 func _show_title() -> void:
+	title_area = stage_area
+	reset_armed = false
 	title_panel = PanelContainer.new()
 	title_panel.anchor_left = 0.5
 	title_panel.anchor_right = 0.5
-	title_panel.anchor_top = 0.4
-	title_panel.anchor_bottom = 0.4
-	title_panel.offset_left = -340
-	title_panel.offset_right = 340
-	title_panel.offset_top = -170
-	title_panel.offset_bottom = 170
+	title_panel.anchor_top = 0.5
+	title_panel.anchor_bottom = 0.5
+	title_panel.offset_left = -420
+	title_panel.offset_right = 420
+	title_panel.offset_top = -520
+	title_panel.offset_bottom = 520
 	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
 	var t := Label.new()
 	t.text = "EMBER QUEST"
-	t.add_theme_font_size_override("font_size", 68)
+	t.add_theme_font_size_override("font_size", 72)
 	t.add_theme_color_override("font_color", Color(1.0, 0.62, 0.1))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(t)
-	# Animated logo glow.
 	title_glow_tween = create_tween().bind_node(t).set_loops()
 	title_glow_tween.tween_property(t, "modulate", Color(1.25, 1.15, 0.85), 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	title_glow_tween.tween_property(t, "modulate", Color(1.0, 0.82, 0.6), 1.1).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	var s := Label.new()
-	s.text = "Godot 3D prototype — Ashen Glade"
+	s.text = "Godot 3D prototype v3"
 	s.add_theme_font_size_override("font_size", 26)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(s)
-	var tap := Label.new()
-	tap.text = "Tap to start"
-	tap.add_theme_font_size_override("font_size", 30)
-	tap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(tap)
-	var blink := create_tween().bind_node(tap).set_loops()
-	blink.tween_property(tap, "modulate:a", 0.25, 0.7)
-	blink.tween_property(tap, "modulate:a", 1.0, 0.7)
+	_title_save_label = Label.new()
+	_title_save_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_save_label.add_theme_font_size_override("font_size", 26)
+	_title_save_label.add_theme_color_override("font_color", Color(0.8, 0.9, 0.8))
+	_refresh_title_save_label()
+	vb.add_child(_title_save_label)
+	_title_area_label = Label.new()
+	_title_area_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_area_label.add_theme_font_size_override("font_size", 30)
+	_title_area_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	vb.add_child(_title_area_label)
+	var area_row := HBoxContainer.new()
+	area_row.add_theme_constant_override("separation", 10)
+	for variant in [AREA_GLADE, AREA_CAVES, "glade_night"]:
+		var ab := Button.new()
+		ab.text = _area_display_name(variant)
+		ab.add_theme_font_size_override("font_size", 26)
+		ab.custom_minimum_size = Vector2(0, 76)
+		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var v: String = variant
+		ab.pressed.connect(func() -> void:
+			title_area = v
+			_sfx("click", -5.0)
+			_refresh_title_area_label())
+		area_row.add_child(ab)
+	vb.add_child(area_row)
+	_refresh_title_area_label()
+	var start_btn := Button.new()
+	start_btn.text = "START BATTLE"
+	start_btn.add_theme_font_size_override("font_size", 40)
+	start_btn.custom_minimum_size = Vector2(0, 110)
+	var ssb := StyleBoxFlat.new()
+	ssb.bg_color = Color(0.85, 0.45, 0.08)
+	ssb.set_corner_radius_all(14)
+	ssb.shadow_size = 6
+	ssb.shadow_color = Color(0, 0, 0, 0.45)
+	ssb.shadow_offset = Vector2(0, 3)
+	start_btn.add_theme_stylebox_override("normal", ssb)
+	var ssb2 := ssb.duplicate() as StyleBoxFlat
+	ssb2.bg_color = Color(0.95, 0.55, 0.12)
+	start_btn.add_theme_stylebox_override("hover", ssb2)
+	start_btn.add_theme_stylebox_override("pressed", ssb2)
+	start_btn.add_theme_color_override("font_color", Color.WHITE)
+	start_btn.pressed.connect(func() -> void:
+		_sfx("ui_confirm", -4.0)
+		_begin_from_title(title_area))
+	vb.add_child(start_btn)
+	# Volume sliders (Music / SFX buses).
+	for spec in [["Music volume", "music"], ["SFX volume", "sfx"]]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		var lab := Label.new()
+		lab.text = spec[0]
+		lab.add_theme_font_size_override("font_size", 26)
+		lab.custom_minimum_size = Vector2(220, 0)
+		row.add_child(lab)
+		var slider := HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.value = music_vol if spec[1] == "music" else sfx_vol
+		slider.custom_minimum_size = Vector2(0, 56)
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var which: String = spec[1]
+		slider.value_changed.connect(func(val: float) -> void:
+			if which == "music":
+				music_vol = val
+			else:
+				sfx_vol = val
+				_sfx("click", -6.0)
+			_apply_bus_volumes()
+			_save_settings())
+		row.add_child(slider)
+		vb.add_child(row)
+	var mute_btn := Button.new()
+	mute_btn.text = "Sound OFF" if muted else "Sound ON"
+	mute_btn.add_theme_font_size_override("font_size", 28)
+	mute_btn.custom_minimum_size = Vector2(0, 72)
+	mute_btn.pressed.connect(func() -> void:
+		_set_muted(not muted)
+		mute_btn.text = "Sound OFF" if muted else "Sound ON"
+		_refresh_top_bar()
+		if not muted:
+			_sfx("ui_confirm", -5.0))
+	vb.add_child(mute_btn)
+	var reset_btn := Button.new()
+	reset_btn.text = "Reset save"
+	reset_btn.add_theme_font_size_override("font_size", 26)
+	reset_btn.custom_minimum_size = Vector2(0, 64)
+	reset_btn.pressed.connect(func() -> void:
+		if not reset_armed:
+			reset_armed = true
+			reset_btn.text = "Tap again to confirm reset"
+			_sfx("ui_back", -5.0)
+			return
+		GameLogic.reset_save()
+		logic.new_game()
+		save_loaded = false
+		reset_armed = false
+		reset_btn.text = "Save reset — fresh start"
+		_refresh_title_save_label()
+		_sfx("ui_back", -4.0))
+	vb.add_child(reset_btn)
 	var ver := Label.new()
-	ver.text = "Prototype v2 — Godot 3D"
+	ver.text = "Prototype v3 — Godot 3D (sound + cavern + save)"
 	ver.add_theme_font_size_override("font_size", 22)
 	ver.add_theme_color_override("font_color", Color(0.75, 0.78, 0.8))
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(ver)
 	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0.05, 0.09, 0.07, 0.92)
+	psb.bg_color = Color(0.05, 0.09, 0.07, 0.94)
 	psb.set_corner_radius_all(20)
 	psb.shadow_size = 10
 	psb.shadow_color = Color(0, 0, 0, 0.55)
 	psb.shadow_offset = Vector2(0, 4)
 	title_panel.add_theme_stylebox_override("panel", psb)
 	title_panel.add_child(vb)
-	title_panel.gui_input.connect(func(ev: InputEvent) -> void:
-		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
-			_begin_from_title())
 	ui_layer.add_child(title_panel)
 	_set_buttons_enabled(false)
 
-func _begin_from_title() -> void:
+
+func _refresh_title_area_label() -> void:
+	if _title_area_label:
+		_title_area_label.text = "Area: " + _area_display_name(title_area)
+
+
+func _refresh_title_save_label() -> void:
+	if _title_save_label == null:
+		return
+	if save_loaded or GameLogic.has_save():
+		_title_save_label.text = "Saved hero: Lv %d · Gold %d · Gems %d · Potions %d" % [logic.hero_level(), logic.hero_gold(), logic.hero_gems(), logic.hero_potions()]
+	else:
+		_title_save_label.text = "New hero — progress saves after each battle"
+
+
+func _begin_from_title(variant: String = "") -> void:
+	if variant == "":
+		variant = stage_area
 	if title_panel and is_instance_valid(title_panel):
 		title_panel.queue_free()
 		title_panel = null
 	if title_glow_tween:
 		title_glow_tween.kill()
+	var logic_area := _logic_area_for_variant(variant)
+	var fresh_opening := not save_loaded and logic_area == AREA_GLADE and logic.hero_level() == 1 and int(logic.hero.get("total_victories", 0)) == 0
+	if variant != stage_area:
+		_build_stage_for_area(variant)
+	if fresh_opening:
+		# Keep the hard-coded opening slime (Kotlin parity).
+		logic.current_area = AREA_GLADE
+	else:
+		logic.stage_area_battle(logic_area)
+	_refresh_top_bar()
 	_new_battle()
+
 
 func _set_buttons_enabled(on: bool) -> void:
 	buttons_locked = not on
@@ -1337,22 +2409,47 @@ func _set_buttons_enabled(on: bool) -> void:
 func _new_battle() -> void:
 	_kill_idles()
 	warden_rune = null
+	warden_orb = null
+	warden_core = null
+	# Clear any lineup leftovers and restore battle camera.
+	for n in lineup_nodes:
+		if n != hero_node and is_instance_valid(n):
+			n.queue_free()
+	lineup_nodes.clear()
+	cam_base_pos = Vector3(0.0, 2.1, 8.3)
+	cam_look = Vector3(0.0, 0.92, 0.0)
+	if camera:
+		camera.fov = 48.0
+	if hero_inst:
+		hero_inst.rotation.y = deg_to_rad(HERO_FACE_DEG)
 	if enemy_node:
 		enemy_node.queue_free()
 	hero_node.position = hero_home
 	hero_node.rotation = Vector3.ZERO
 	hero_node.scale = Vector3.ONE
 	logic.start_battle()
+	battle_started = true
+	if ui_layer:
+		ui_layer.visible = true
+	if enemy_plate:
+		enemy_plate.visible = true
+		enemy_hp_holder.visible = true
+		enemy_hp_text.visible = true
+	combo = 0
+	_update_combo_label()
 	var ename: String = logic.enemy_name()
-	var path: String = ENEMY_ASSETS.get(ename, "res://assets/slime.glb")
-	var h: float = ENEMY_HEIGHTS.get(ename, 1.2)
-	enemy_node = _spawn_character(path, ENEMY_POS + Vector3(3.2, 0, 0), h, false, ename)
+	var eid: String = logic.current_enemy_id()
+	var path: String = _enemy_asset(eid)
+	var h: float = ENEMY_HEIGHTS.get(eid, 1.2)
+	enemy_node = _spawn_character(path, ENEMY_POS + Vector3(3.2, 0, 0), h, false, eid)
 	enemy_inst = enemy_node.get_child(0) as Node3D
 	enemy_anim = _find_anim_player(enemy_node)
 	_start_idle(hero_node, hero_anim, true)
 	_start_idle(enemy_node, enemy_anim, false)
-	if ename == "Moss Slime":
+	if eid == "moss_slime":
 		_start_slime_squash()
+	_play_music("music_cavern" if stage_area == AREA_CAVES else "music_battle", -13.0)
+	_sfx(_enemy_attack_sfx(eid), -10.0, 0.75)
 	banner_label.text = ""
 	next_button.visible = false
 	_refresh_ui(true)
@@ -1422,7 +2519,44 @@ func _update_cooldown_ui(key: String, cd: int, cd_max: int, usable: bool) -> voi
 func _cd_suffix(cd: int) -> String:
 	return " (%d)" % (cd - 1) if cd > 1 else ""
 
+func _area_display_name(variant: String) -> String:
+	match variant:
+		AREA_CAVES:
+			return "Ember Cavern"
+		"glade_night":
+			return "Night Glade"
+	return "Ashen Glade"
+
+
+func _refresh_top_bar() -> void:
+	if _area_button:
+		_area_button.text = "Area: " + _area_display_name(stage_area)
+	if _speed_button:
+		_speed_button.text = "Speed %dx" % int(speed_mult)
+	if _sound_button:
+		_sound_button.text = "Sound OFF" if muted else "Sound ON"
+
+
+## Cycle Glade -> Ember Cavern -> Night Glade; stages a fresh foe there.
+func _cycle_area(btn: Button) -> void:
+	if busy:
+		return
+	var order := [AREA_GLADE, AREA_CAVES, "glade_night"]
+	var idx := order.find(stage_area)
+	var nxt: String = order[(idx + 1) % order.size()]
+	_enter_area_variant(nxt)
+
+
+func _enter_area_variant(variant: String) -> void:
+	_build_stage_for_area(variant)
+	logic.stage_area_battle(_logic_area_for_variant(variant))
+	_save_progress()
+	_refresh_top_bar()
+	_new_battle()
+
+
 func _on_next() -> void:
+	_sfx("ui_confirm", -5.0)
 	logic.start_next()
 	_new_battle()
 
@@ -1441,6 +2575,7 @@ func _on_action(key: String) -> void:
 		await _play_event(ev)
 		_refresh_ui()
 	if logic.battle_over():
+		_save_progress()
 		next_button.text = "Next foe" if logic.victory() else "Rest and retry"
 		next_button.visible = true
 	else:
@@ -1460,6 +2595,8 @@ func _play_event(ev: Dictionary) -> void:
 		"hero_defend":
 			await _anim_defend()
 		"hero_potion":
+			_sfx("potion", -3.0)
+			_sfx("heal", -5.0)
 			_play_anim(hero_anim, ["use_item", "interact", "pickup"])
 			var ptw := create_tween()
 			ptw.tween_property(hero_node, "position:y", 0.22, 0.2).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -1470,14 +2607,20 @@ func _play_event(ev: Dictionary) -> void:
 		"enemy_strike":
 			await _anim_strike(enemy_node, hero_node, hero_home, ev)
 		"enemy_miss":
+			_sfx("evade", -6.0, 1.15)
 			_float_text("MISS", hero_home + Vector3(0, 2.2, 0), Color(0.85, 0.9, 1.0))
 			await get_tree().create_timer(0.45).timeout
 		"burn_tick":
+			_sfx("explosion", -10.0, 1.3)
 			_burst_at(burst_particles, enemy_home + Vector3(0, 1.0, 0))
 			_float_text("-%d burn" % int(ev.get("damage", 0)), enemy_home + Vector3(0, 2.0, 0), Color(1.0, 0.55, 0.2))
 			await get_tree().create_timer(0.5).timeout
 		"enemy_died":
-			await _anim_death(enemy_node, enemy_anim, logic.enemy_name())
+			_sfx(_enemy_death_sfx(logic.current_enemy_id()), -3.0)
+			await _anim_death(enemy_node, enemy_anim, logic.current_enemy_id())
+			_duck_music_for_jingle()
+			_sfx("victory", -2.0)
+			_sfx("coin", -6.0)
 			banner_label.text = "VICTORY!"
 			_burst_at(confetti_particles, hero_home + Vector3(0, 2.4, 0))
 			_burst_at(heal_particles, enemy_home + Vector3(0, 1.4, 0))
@@ -1486,32 +2629,119 @@ func _play_event(ev: Dictionary) -> void:
 			tw.tween_property(hero_node, "position:y", 0.4, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 			tw.tween_property(hero_node, "position:y", 0.0, 0.3).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 		"hero_died":
+			_sfx("defeat", -3.0)
 			await _anim_death(hero_node, hero_anim, "hero")
 			banner_label.text = "DEFEATED"
 		"level_up":
+			_sfx("levelup", -3.0)
 			_float_text("LEVEL UP!", hero_home + Vector3(0, 2.6, 0), Color(1.0, 0.85, 0.3), true)
 			_burst_at(heal_particles, hero_home + Vector3(0, 1.4, 0))
 			await get_tree().create_timer(0.7).timeout
 		_:
 			await get_tree().create_timer(0.25).timeout
 
+func _enemy_attack_sfx(eid: String) -> String:
+	match eid:
+		"moss_slime":
+			return "slime_splat"
+		"cave_goblin":
+			return "goblin_stab"
+		"ember_wolf":
+			return "wolf_bite"
+		"obsidian_warden":
+			return "warden_zap"
+		"ember_imp":
+			return "imp_cackle"
+		"stone_golem":
+			return "golem_slam"
+	return "hit"
+
+
+func _enemy_death_sfx(eid: String) -> String:
+	match eid:
+		"moss_slime":
+			return "slime_death"
+		"cave_goblin":
+			return "goblin_death"
+		"ember_wolf":
+			return "wolf_death"
+		"obsidian_warden":
+			return "warden_death"
+		"ember_imp":
+			return "imp_death"
+		"stone_golem":
+			return "golem_death"
+	return "enemy_death"
+
+
+func _update_combo_label() -> void:
+	if combo_label == null:
+		return
+	if combo >= 2:
+		combo_label.text = "COMBO x%d" % combo
+		combo_label.modulate.a = 1.0
+		combo_label.pivot_offset = combo_label.size * 0.5
+		var tw := create_tween()
+		tw.tween_property(combo_label, "scale", Vector2.ONE * 1.3, 0.08)
+		tw.tween_property(combo_label, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	else:
+		combo_label.modulate.a = 0.0
+
+
+func _flash_hit_vignette() -> void:
+	if hit_flash == null:
+		return
+	hit_flash.color.a = 0.32
+	var tw := create_tween()
+	tw.tween_property(hit_flash, "color:a", 0.0, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+func _shake_enemy_hp() -> void:
+	if enemy_hp_holder == null:
+		return
+	enemy_hp_holder.pivot_offset = enemy_hp_holder.size * 0.5
+	var tw := create_tween()
+	tw.tween_property(enemy_hp_holder, "rotation", deg_to_rad(1.6), 0.05)
+	tw.tween_property(enemy_hp_holder, "rotation", deg_to_rad(-1.3), 0.06)
+	tw.tween_property(enemy_hp_holder, "rotation", 0.0, 0.09)
+
+
 func _anim_strike(attacker: Node3D, defender: Node3D, defender_home: Vector3, ev: Dictionary) -> void:
 	var crit: bool = ev.get("critical", false)
 	var dmg: int = int(ev.get("damage", 0))
 	var a_home := attacker.position
 	var dir := signf(defender_home.x - a_home.x)
+	var hero_attacking := attacker == hero_node
 	# Anticipation: pull back + lean, then lunge.
 	var tw := create_tween()
 	tw.tween_property(attacker, "position:x", a_home.x - dir * 0.38, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(attacker, "rotation:z", dir * 0.1, 0.14)
+	tw.tween_callback(func() -> void:
+		if hero_attacking:
+			_sfx_at("quick" if String(ev.get("label", "")) == "Quick Strike" else "swing", attacker.position + Vector3(0, 1.2, 0), -5.0)
+		else:
+			_sfx_at(_enemy_attack_sfx(logic.current_enemy_id()), attacker.position + Vector3(0, 1.0, 0), -4.0))
 	tw.tween_property(attacker, "position:x", defender_home.x - dir * 0.85, 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.parallel().tween_property(attacker, "rotation:z", -dir * 0.14, 0.15)
 	await tw.finished
-	_play_anim(hero_anim if attacker == hero_node else enemy_anim, ["attack", "bite_front", "weapon", "punch", "bite", "slash", "strike", "spellcast_shoot", "melee_attack"])
+	_play_anim(hero_anim if attacker == hero_node else enemy_anim, ["attack", "bite_front", "weapon", "punch", "bite", "slash", "strike", "spellcast_shoot", "melee_attack", "earthquake", "rockdrops"])
+	if crit:
+		_sfx_at("crit", defender_home + Vector3(0, 1.1, 0), -2.0)
+	else:
+		_sfx_at("hit", defender_home + Vector3(0, 1.1, 0), -4.0)
+	if hero_attacking and dmg > 0:
+		combo += 1
+		_update_combo_label()
+		_shake_enemy_hp()
+	elif not hero_attacking and dmg > 0:
+		combo = 0
+		_update_combo_label()
+		_flash_hit_vignette()
+		_sfx("hero_hurt", -5.0)
 	_burst_at(hit_particles, defender_home + Vector3(0, 1.1, 0))
 	shake_amp = 0.09 if crit else 0.05
 	_flash(defender, Color(1.0, 0.5, 0.3))
-	_play_anim(enemy_anim if defender == enemy_node else hero_anim, ["hitrecieve", "hitreact", "hit_a", "hit"])
+	_play_anim(enemy_anim if defender == enemy_node else hero_anim, ["hitrecieve", "hitreact", "take damage", "hit_a", "hit"])
 	if crit:
 		_camera_punch()
 		_float_text("CRITICAL %d" % dmg, defender_home + Vector3(0, 2.3, 0), Color(1.0, 0.8, 0.2), true)
@@ -1533,6 +2763,7 @@ func _anim_strike(attacker: Node3D, defender: Node3D, defender_home: Vector3, ev
 	await get_tree().create_timer(0.12).timeout
 
 func _anim_fireburst(ev: Dictionary) -> void:
+	_sfx_at("fireburst_charge", hero_home + Vector3(0, 1.3, 0), -5.0)
 	_play_anim(hero_anim, ["spellcast_shoot", "spellcast_raise", "throw"])
 	var wind := create_tween()
 	wind.tween_property(hero_node, "position:y", 0.3, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -1561,12 +2792,17 @@ func _anim_fireburst(ev: Dictionary) -> void:
 	light.omni_range = 4.5
 	orb.add_child(light)
 	var target := enemy_home + Vector3(0, 1.1, 0)
+	_sfx_at("fireburst", hero_home + Vector3(0.5, 1.35, 0), -4.0)
 	var tw := create_tween()
 	tw.tween_property(orb, "position", target, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.parallel().tween_callback(func() -> void: trail.position = orb.position)
 	await tw.finished
 	orb.queue_free()
 	trail.queue_free()
+	_sfx_at("explosion", target, -2.0)
+	combo += 1
+	_update_combo_label()
+	_shake_enemy_hp()
 	_burst_at(burst_particles, target)
 	var flash := OmniLight3D.new()
 	flash.light_color = Color(1.0, 0.55, 0.18)
@@ -1586,6 +2822,7 @@ func _anim_fireburst(ev: Dictionary) -> void:
 	await get_tree().create_timer(0.3).timeout
 
 func _anim_evade() -> void:
+	_sfx_at("evade", hero_home + Vector3(0, 1.0, 0), -4.0)
 	_play_anim(hero_anim, ["dodge_backward", "dodge", "jump"])
 	var tw := create_tween()
 	tw.tween_property(hero_node, "rotation:z", TAU, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
@@ -1595,6 +2832,7 @@ func _anim_evade() -> void:
 	hero_node.rotation.z = 0.0
 
 func _anim_defend() -> void:
+	_sfx_at("defend", hero_home + Vector3(0, 1.1, 0), -4.0)
 	_play_anim(hero_anim, ["blocking", "block"])
 	var ring := MeshInstance3D.new()
 	var tm := TorusMesh.new()
@@ -1618,13 +2856,13 @@ func _anim_defend() -> void:
 func _anim_death(node: Node3D, ap: AnimationPlayer, kind: String) -> void:
 	_kill_idles()
 	match kind:
-		"Moss Slime":
+		"moss_slime":
 			# Melt: squash flat and fade.
 			_play_anim(ap, ["death"])
 			var tw := create_tween()
 			tw.tween_property(node, "scale", Vector3(1.35, 0.12, 1.35), 0.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 			await tw.finished
-		"Obsidian Warden":
+		"obsidian_warden":
 			# Construct shatter: flash, sink, dissolve into particles.
 			_play_anim(ap, ["death"])
 			_flash(node, Color(0.3, 0.9, 1.0))
@@ -1633,12 +2871,31 @@ func _anim_death(node: Node3D, ap: AnimationPlayer, kind: String) -> void:
 			tw.tween_property(node, "position:y", -0.9, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 			tw.parallel().tween_property(node, "rotation:x", deg_to_rad(-24.0), 0.8)
 			await tw.finished
-		"Ember Wolf":
+		"ember_wolf":
 			_play_anim(ap, ["death"])
 			var tw := create_tween()
 			tw.tween_property(node, "rotation:z", deg_to_rad(84.0), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 			tw.parallel().tween_property(node, "position:y", 0.18, 0.55)
 			await tw.finished
+		"ember_imp":
+			# Poof: spin, shrink into ember burst.
+			_play_anim(ap, ["death"])
+			_burst_at(burst_particles, node.position + Vector3(0, 0.8, 0))
+			var tw := create_tween()
+			tw.tween_property(node, "rotation:y", TAU * 2.0, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(node, "scale", Vector3.ONE * 0.05, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(node, "position:y", 0.5, 0.5)
+			await tw.finished
+		"stone_golem":
+			# Crumble: shake, sink into the ground with dust.
+			_play_anim(ap, ["death"])
+			shake_amp = 0.08
+			_burst_at(dust_particles, node.position + Vector3(0, 0.4, 0))
+			var tw := create_tween()
+			tw.tween_property(node, "position:y", -1.6, 0.85).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tw.parallel().tween_property(node, "rotation:x", deg_to_rad(10.0), 0.85)
+			await tw.finished
+			_burst_at(dust_particles, node.position + Vector3(0, 0.3, 0))
 		_:
 			if _play_anim(ap, ["death", "die", "defeat"]):
 				await get_tree().create_timer(1.0).timeout
@@ -1660,25 +2917,25 @@ func _build_lineup() -> void:
 	if enemy_node:
 		enemy_node.queue_free()
 		enemy_node = null
-	hero_node.position = Vector3(-2.9, 0, 0)
+	hero_node.position = Vector3(-3.45, 0, 0)
 	lineup_nodes = [hero_node]
-	var kinds := ["Moss Slime", "Cave Goblin", "Ember Wolf", "Obsidian Warden"]
+	var kinds := ["moss_slime", "cave_goblin", "ember_wolf", "ember_imp", "stone_golem", "obsidian_warden"]
 	for i in kinds.size():
 		var k: String = kinds[i]
-		var n := _spawn_character(ENEMY_ASSETS[k], Vector3(-1.45 + float(i) * 1.45, 0, 0), ENEMY_HEIGHTS[k], false, k)
+		var n := _spawn_character(_enemy_asset(k), Vector3(-2.3 + float(i) * 1.15, 0, 0), ENEMY_HEIGHTS[k], false, k)
 		var inst := n.get_child(0) as Node3D
 		if inst:
 			inst.rotation.y = deg_to_rad(24.0)
 		_start_idle(n, _find_anim_player(n), false)
-		if k == "Moss Slime":
+		if k == "moss_slime":
 			enemy_inst = inst
 			_start_slime_squash()
 		lineup_nodes.append(n)
 	if hero_inst:
 		hero_inst.rotation.y = deg_to_rad(-24.0)
 	_start_idle(hero_node, hero_anim, true)
-	cam_base_pos = Vector3(0.0, 1.8, 19.5)
-	cam_look = Vector3(0.0, 1.0, 0.0)
+	cam_base_pos = Vector3(0.0, 1.85, 20.0)
+	cam_look = Vector3(0.0, 1.05, 0.0)
 	camera.fov = 50.0
 
 func _set_silhouette(on: bool, char_color: Color, bg_color: Color) -> void:

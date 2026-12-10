@@ -178,3 +178,58 @@ trees) or normalize on import.
   through Google Drive). License is CC0 at the source (quaternius.com);
   files verified as valid glTF 2.0 binaries with embedded animations.
 - **QAL packs:** none used; all Quaternius packs above are the CC0 ones.
+
+## v3 additions (2026-12-10, improvement round 2)
+
+### Audio (`assets/audio/`, 36 files, 1.71 MB)
+- **All original procedural synthesis** (Python stdlib oscillators/FM/filtered
+  noise, ffmpeg libvorbis encode), author-released **CC0 1.0** — no
+  third-party samples, no attribution obligations. Kenney audio packs were
+  attempted first; scripted downloads returned 403/JS-challenge from this
+  host, so the set was synthesized per brief. Full per-file manifest:
+  `assets/audio/AUDIO_MANIFEST.md`.
+- **Format:** 44.1 kHz OGG Vorbis; SFX mono ~96 kbps, music/ambience stereo
+  ~128 kbps; peaks −3 dB (SFX) / −4 dB (music) / −6 dB (ambience).
+- **Loops** (music_title, music_battle, music_cavern, ambient_forest,
+  ambient_cavern): tail-to-head crossfade wraps, boundary discontinuity
+  measured and passing on both channels; `loop=true` set in `.ogg.import`
+  and re-asserted at runtime in battle.gd.
+- **Coverage:** per-action SFX (swing/hit/crit/quick/fireburst
+  charge+launch+explosion/evade/defend/potion/heal/hero_hurt/levelup/coin),
+  per-enemy attack + death sounds (slime/goblin/wolf/warden/imp/golem),
+  UI (click/confirm/back/victory/defeat), 3 music loops + 2 ambience loops.
+- **Demo mix:** `~/workspace/ember-quest/godot3d-v3-audio-demo.ogg` (20 s,
+  rendered from the game stems: title → battle sequence → victory).
+
+### Ember Cavern stage (Whispering Caves) + Night Glade variant
+- Built procedurally in battle.gd from existing Kenney rock/stone props
+  (darkened) + Godot primitive meshes (lava pools/cracks, crystal shards,
+  stalactites/stalagmites) + particle embers. No new model downloads.
+- Night Glade is a palette/lighting swap of the Glade set (moonbeam,
+  blue ambient, extra fireflies).
+
+### Character v3 changes (battle.gd)
+- Fresnel rim-light `next_pass` shader on all character materials
+  (per-character rim color), unified with the v2 material language.
+- Hero: larger swaying plume, separate flared cape cloth on the chest bone
+  (skinned cape can't be re-posed), glowing shield emblem, sword ×1.3.
+- Slime: added glossy eye spheres with glints for face readability.
+- Warden: brighter rune ring (emission 2.8), pulsing staff orb + chest core.
+- Goblin restyle v3: longer ears (0.46 m), hunched 7° lean.
+- New cavern enemies: Ember Imp + Stone Golem (logic families added with
+  Kotlin scaling formulas; caves rotate imp/goblin/golem/warden).
+
+### New enemy models (v3 hunt, all CC0 — full notes in assets/MODEL_NOTES_V3.md)
+- **goblin_true.glb** — Quaternius Goblin via Poly Pizza mirror (CC0),
+  215,420 B. Replaces the orc restyle in the Cave Goblin slot; dagger added
+  on the Arm.R_end bone in battle.gd. (Blockier EnemyArmature style; the
+  smooth-style goblin is QAL-licensed, excluded.)
+- **imp.glb** — Quaternius Demon (Ultimate Monsters) via Poly Pizza (CC0),
+  485,516 B. Ember Imp; trident kept as its weapon.
+- **golem.glb** — "Stan - The Golem" by Shyr (CC0, itch.io), FBX→GLB via
+  FBX2glTF with texture downscale + armature normalization (documented in
+  MODEL_NOTES_V3.md), 577,764 B. Stone Golem; Earthquake/RockDrops attacks.
+- **skeleton.glb** — KayKit Skeletons Warrior (CC0), 4.86 MB. Found but not
+  cast in v3 (caves roster is imp/goblin/golem/warden); moved out of the
+  project to `../godot3d-unused/` so it doesn't bloat the APK. Available
+  for a future area.
