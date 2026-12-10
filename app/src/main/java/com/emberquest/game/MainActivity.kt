@@ -15,7 +15,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,7 +57,7 @@ fun RPGScreen(saveStore: SaveStore) {
     Surface(Modifier.fillMaxSize(), color = Night) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column { Text("EMBER QUEST", color = Ember, fontSize = 24.sp, fontWeight = FontWeight.Black); Text("v${BuildConfig.VERSION_NAME} · ${area.name}", color = Color.LightGray, fontSize = if (state.largeText) 15.sp else 12.sp) }
+                Column { Text("EMBER QUEST", style = TextStyle(color = Ember, fontSize = 24.sp, fontWeight = FontWeight.Black, shadow = Shadow(color = Ember.copy(alpha = 0.55f), offset = Offset(0f, 0f), blurRadius = 14f))); Text("v${BuildConfig.VERSION_NAME} · ${area.name}", color = Color.LightGray, fontSize = if (state.largeText) 15.sp else 12.sp) }
                 Column(horizontalAlignment = Alignment.End) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) { GameIcon(GameIconKind.COIN); Text("${state.hero.gold}", color = Ember, fontWeight = FontWeight.Bold) }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) { GameIcon(GameIconKind.GEM); Text("${state.hero.gems}", color = Cyan, fontWeight = FontWeight.Bold) }
