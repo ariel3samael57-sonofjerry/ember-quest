@@ -70,7 +70,7 @@ jobs:
           target: google_apis_ps16k
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -memory 4096 -cores 2
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -memory 6144 -cores 4
           disable-animations: true
           script: bash "$GITHUB_WORKSPACE/smoke.sh"
       - name: Upload smoke evidence
